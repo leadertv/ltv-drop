@@ -23,7 +23,7 @@
   if(!Object.hasOwn(formats,mode))mode='edit';
   if(!formats[mode].includes(ext))ext=formats[mode][0];
   let language='',clip=false,start='00:00',end='00:30';
-  let folder='',version='0.1.0',engine='',engineNote='',updating=false,setupError='';
+  let folder='',version='0.1.1',engine='',engineNote='',updating=false,setupError='';
   let page:'downloads'|'history'='downloads',dialog:HTMLDialogElement,modal:Dialog='settings',copied=false;
   let input='',field:HTMLInputElement,preview:Video|undefined,error='',lookup=0,serial=0;
   let timer:ReturnType<typeof setTimeout>,toastTimer:ReturnType<typeof setTimeout>,toast='';

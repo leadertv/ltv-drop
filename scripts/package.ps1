@@ -4,6 +4,8 @@ $root=Split-Path $PSScriptRoot -Parent
 $version=(Get-Content -LiteralPath (Join-Path $root 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json).version
 if ($version -notmatch '^\d+\.\d+\.\d+$') {throw 'Expected a semantic version'}
 $target=Join-Path $root 'src-tauri/target/release'
+& node (Join-Path $PSScriptRoot 'check-manifest.mjs') (Join-Path $target 'ltv-drop.exe')
+if ($LASTEXITCODE -ne 0) {throw 'Application manifest check failed'}
 $release=Join-Path $root 'release'
 $name="LTV-Drop-$version-win64"
 $folder=Join-Path $release "$name-portable"

@@ -1,4 +1,4 @@
-LTV Drop 0.1.0 для Windows x64
+LTV Drop 0.1.1 для Windows x64
 Наш сайт — https://leadertv.ru/
 
 1. Распакуй ZIP целиком и открой «LTV Drop.exe». Папка resources и библиотеки должны остаться рядом с программой. Для работы нужен Microsoft Edge WebView2 Runtime.

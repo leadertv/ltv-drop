@@ -26,5 +26,6 @@ $testArgs=@('test')+$cargoArgs
 if($OnlineTest){$testArgs+=@('--','--include-ignored')}
 Invoke-LtvCommand 'cargo' $testArgs
 Invoke-LtvCommand 'cargo' (@('build')+$cargoArgs)
+Invoke-LtvCommand 'node' @('scripts/check-manifest.mjs')
 Invoke-LtvCommand 'node' @('node_modules/@tauri-apps/cli/tauri.js','bundle','--ci','--bundles','nsis')
 & "$PSScriptRoot/package.ps1"
