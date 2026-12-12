@@ -32,6 +32,8 @@ header{background:var(--header);border-bottom:1px solid var(--border);user-selec
 .head .spacer{align-self:stretch;min-width:35px}
 .preferences,.window-buttons{display:flex;align-items:center;gap:3px}
 .preferences .icon{border-radius:50%}
+.settings{position:relative}
+.settings.available:after{content:'';position:absolute;right:4px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--header)}
 .theme:hover:not(:disabled){color:var(--active)}
 .window-buttons{position:relative;padding-left:13px;gap:2px}
 .window-buttons:before{content:'';position:absolute;left:0;height:22px;border-left:1px solid var(--border)}
@@ -155,6 +157,15 @@ dialog .plain{margin-top:19px;font-size:14px}
 .setting.toggle{justify-content:flex-start;gap:12px}
 .setting.toggle input+span{flex:0 0 33px}
 .setting small,.note{display:block;color:var(--muted);padding:3px 0;font-weight:450}
+.setting.update-heading{padding:12px 0 5px;font-weight:700}
+.update-heading button{font-size:13px;color:var(--accent);gap:5px}
+.setting.update-row{padding:8px 0;border:0}
+.update-row b{color:var(--muted);font-size:13px;font-weight:500;margin-left:4px}
+.update-row small{padding:1px 0}
+.update-row .available,.up-to-date{color:var(--green)}
+.up-to-date{margin-right:10px}
+.note.update-warning{color:var(--warn)}
+.update-row+.note{margin-bottom:5px}
 .actions{justify-content:flex-end;gap:10px}
 .actions .primary{width:auto;min-height:37px;padding:8px 15px;font-size:14px}
 .toast,.error{background:var(--surface2);color:var(--text);padding:13px 18px;border-radius:10px;border:1px solid var(--control-border)}
@@ -168,9 +179,10 @@ dialog .plain{margin-top:19px;font-size:14px}
  .head{gap:11px;padding-inline:22px}.window-buttons{padding-left:9px}.window-buttons button{width:33px}
  nav{gap:16px;margin-left:4px}.support{padding:0 10px}
 }
-@media(max-width:855px){
+@media(max-width:900px){
  .support span{display:none}.support{min-width:37px;padding:0}
 }
+@media(max-width:800px){.head .site{display:none}}
 @media(max-width:910px){
  .wrap{width:calc(100% - 44px)}.panel{padding:14px;gap:17px;grid-template-columns:minmax(0,1fr) minmax(370px,1.2fr)}
  .switch button{font-size:13px;gap:5px}.controls{padding-right:0}.caption{padding:25px 14px 16px}.caption strong{font-size:18px}.intro span{font-size:12px}.location{max-width:42%}

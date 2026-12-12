@@ -3,7 +3,7 @@
   import {invoke,isTauri} from '@tauri-apps/api/core';
   import {listen} from '@tauri-apps/api/event';
   import {getCurrentWindow} from '@tauri-apps/api/window';
-  import {Moon,Sun,Contrast,Minus} from '@lucide/svelte';
+  import {Moon,Sun,Contrast,Minus,CloudDownload} from '@lucide/svelte';
   import {ArrowUpRight,ArrowDownToLine,Heart,Settings,ClipboardPaste,Link2,History,Folder,FolderOpen,FolderCog,ChevronDown,Check,Clapperboard,Layers,Music2,Scissors,X,Copy,RefreshCw,LoaderCircle,TriangleAlert,ListVideo,Trash2,ArrowRight,Clock3,Globe,Pause,Play,Square,Search,Download,Languages,RotateCcw} from '@lucide/svelte';
   import {parse,choose,languages,languageName,formats,resolutions,qualityLabel,seconds,size,time} from './media';
   import type {Options,Mode,Plan,Video} from './media';
@@ -12,7 +12,7 @@
   type Progress={phase:string;percent:number;speed:string};
   type Job={key:number;id:string;title:string;folder:string;options:Options;video?:Video;plan?:Plan;
     state:'wait'|'active'|'done'|'failed'|'cancelled';error?:string;progress?:Progress;saved?:Saved;stop?:boolean};
-  type Dialog='support'|'settings'|'clear'|'exit';
+  type Dialog='support'|'settings'|'clear'|'exit'|'install';
   const profiles=[{name:'Для монтажа',id:'edit' as const,icon:Clapperboard},{name:'Как есть',id:'raw' as const,icon:Layers},{name:'Только звук',id:'audio' as const,icon:Music2}];
   const card=(import.meta.env.VITE_DONATION_CARD||'').replace(/\D/g,'');
   const native=isTauri();
@@ -57,7 +57,12 @@
   if(!Object.hasOwn(formats,mode))mode='edit';
   if(!formats[mode].includes(ext))ext=formats[mode][0];
   let language='',clip=false,start='00:00',end='00:30';
-  let folder='',version='0.2.0',engine='',engineNote='',updating=false,setupError='';
+  let folder='',version='0.3.0',engine='',engineNote='',setupError='';
+  let portable=false,checking=false,updating:''|'app'|'engine'='',updateProgress=0;
+  let newApp='',newEngine='',appNote='',appChecked=false,engineChecked=false;
+  $: updateAvailable=!!(newApp||newEngine);
+  $: canUpdate=!checking&&!updating&&!pending&&!lookup;
+  $: releaseTitle=newApp?'Скачать LTV Drop '+newApp+' с GitHub':'Последний релиз на GitHub';
   let page:'downloads'|'history'='downloads',dialog:HTMLDialogElement,modal:Dialog='settings',copied=false;
   let input='',field:HTMLInputElement,preview:Video|undefined,error='',lookup=0,serial=0;
   let timer:ReturnType<typeof setTimeout>,toastTimer:ReturnType<typeof setTimeout>,toast='';
@@ -65,16 +70,44 @@
   let keep=stored('keep',true),plan:Plan|undefined;
   const thumb=(id:string)=>'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
   function message(s:unknown){toast=String(s);clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast='',4300)}
-  function show(next:Dialog){modal=next;copied=false;if(!dialog.open)dialog.showModal();if(next==='settings'&&!engine&&!updating)checkVersion(false)}
+  function show(next:Dialog){modal=next;copied=false;if(!dialog.open)dialog.showModal()}
   function open(target:string){invoke('external',{target}).catch(message)}
   function reveal(path:string,select=false){invoke('reveal',{path,select}).catch(message)}
   async function pick(){try{folder=(await invoke<string|null>('pick_folder',{current:folder}))||folder}catch(e){message(e)}}
-  async function checkVersion(update:boolean){
-    updating=true;engineNote='';
+  async function checkUpdates(){
+    if(!native||checking||updating)return;
+    checking=true;appNote='';engineNote='';
+    const appCheck=invoke<string|null>('check_release',{engine:null}).then(latest=>{
+      newApp=latest||'';appChecked=true;
+    }).catch(e=>{appNote=String(e);appChecked=false});
+    const engineCheck=async()=>{
+      try{
+        engine=await invoke<string>('engine_version',{update:false});
+        newEngine=await invoke<string|null>('check_release',{engine})||'';
+        engineChecked=true;
+      }catch(e){engineNote=String(e);engineChecked=false}
+    };
+    await Promise.all([appCheck,engineCheck()]);
+    checking=false;
+  }
+  async function updateEngine(){
+    if(!canUpdate)return;
+    updating='engine';engineNote='';
     try{
-      const old=engine;engine=await invoke<string>('engine_version',{update});
-      if(update)engineNote=engine===old?'Установлена последняя версия.':'Загрузчик обновлён.';
-    }catch(e){engineNote=String(e)}finally{updating=false}
+      const old=engine;engine=await invoke<string>('engine_version',{update:true});
+      if(engine===old&&newEngine){engineNote='Версия не изменилась. Попробуй позже.';return}
+      newEngine='';engineChecked=true;
+      engineNote=engine===old?'Установлена последняя версия.':'Загрузчик обновлён.';
+    }catch(e){engineNote=String(e)}finally{updating=''}
+  }
+  async function installApp(){
+    if(!canUpdate||!newApp||!portable)return;
+    updating='app';updateProgress=0;appNote='';
+    try{
+      await invoke('install_release',{version:newApp});
+    }catch(e){
+      updating='';appNote=String(e);show('settings');
+    }
   }
   async function copyCard(){
     try{await navigator.clipboard.writeText(card);copied=true}catch{copied=false;message('Выдели номер и нажми Ctrl+C.')}
@@ -180,7 +213,12 @@
     if(stored<boolean>('systemFrame',false)===true)setFrame(true);
     syncMaximized();
     const resize=win.onResized(syncMaximized);
-    invoke<{folder:string;version:string;error?:string}>('init').then(s=>{folder=s.folder;version=s.version;setupError=s.error||''}).catch(e=>setupError=String(e));
+    invoke<{folder:string;version:string;portable:boolean;error?:string}>('init').then(s=>{
+      folder=s.folder;version=s.version;portable=s.portable;setupError=s.error||'';
+    }).catch(e=>setupError=String(e));
+    checkUpdates();
+    const checkTimer=setInterval(()=>{if(!dialog.open)checkUpdates()},6*60*60*1000);
+    const progress=listen<number>('update-progress',e=>updateProgress=e.payload);
     const off=listen<{key:number;progress:Progress}>('drop-progress',e=>{
       const job=jobs.find(j=>j.key===e.payload.key);
       if(job){job.progress=e.payload.progress;refresh()}
@@ -188,14 +226,14 @@
     const close=win.onCloseRequested(event=>{
       if(pending||updating){event.preventDefault();if(updating)message('Дождись завершения обновления.');else show('exit')}
     });
-    return ()=>{off.then(f=>f());close.then(f=>f());resize.then(f=>f());cancelLookup()}
+    return ()=>{clearInterval(checkTimer);progress.then(f=>f());off.then(f=>f());close.then(f=>f());resize.then(f=>f());cancelLookup()}
   });
 </script>
 
 <svelte:window on:keydown={e=>{if(e.ctrlKey&&e.key.toLowerCase()==='v'&&!dialog.open&&page==='downloads'&&!(e.target instanceof HTMLInputElement)){e.preventDefault();paste()}}}/>
 <header class:custom={customFrame} data-tauri-drag-region={customFrame?'deep':undefined}>
   <div class="head">
-    <button class="brand" aria-label="LTV Drop, главная" on:click={()=>page='downloads'}>
+    <button class="brand" aria-label="LTV Drop · Открыть leadertv.ru" title="Открыть leadertv.ru" on:click={()=>open('site')}>
       <svg viewBox="0 0 48 48" aria-hidden="true">
         <rect x="1" y="2" width="46" height="44" rx="11" fill="var(--logo)"/>
         <path fill="#fff" transform="translate(4 6)" d="M3 5h20l13 11.2a2.3 2.3 0 0 1 0 3.6L23 31H3l6-9h9l-3.5 5L28 18 14.5 9l3.5 5H9z"/>
@@ -210,8 +248,9 @@
     <button class="site" on:click={()=>open('site')} title="Наш сайт · https://leadertv.ru">Наш сайт <ArrowUpRight size={16}/></button>
     <button class="soft support" title="Поддержать" aria-label="Поддержать" on:click={()=>show('support')}><Heart size={17}/> <span>Поддержать</span></button>
     <div class="preferences">
+      <button class="icon" aria-label={releaseTitle} title={releaseTitle} on:click={()=>open('releases')}><CloudDownload size={20}/></button>
       <button class="icon theme" aria-label={themeLabel} title={themeLabel} on:click={()=>theme=nextTheme}><svelte:component this={theme.icon} size={20}/></button>
-      <button class="icon" aria-label="Настройки" title="Настройки" on:click={()=>show('settings')}><Settings size={20}/></button>
+      <button class="icon settings" class:available={updateAvailable} aria-label="Настройки" title={updateAvailable?'Настройки · Доступны обновления':'Настройки'} on:click={()=>show('settings')}><Settings size={20}/></button>
     </div>
     {#if customFrame}
       <div class="window-buttons" role="group" aria-label="Управление окном">
@@ -374,8 +413,8 @@
 <footer class="wrap"><span>LTV Drop v{version}</span><button title="Открыть сайт" on:click={()=>open('site')}><Globe size={14}/>leadertv.ru</button></footer>
 </div>
 {#if toast}<div class="toast" role="status">{toast}</div>{/if}
-<dialog bind:this={dialog} aria-labelledby="modal-heading">
-  <button class="close icon" aria-label="Закрыть" on:click={()=>dialog.close()}><X size={19}/></button>
+<dialog bind:this={dialog} aria-labelledby="modal-heading" on:cancel={e=>{if(updating==='app')e.preventDefault()}}>
+  {#if updating!=='app'}<button class="close icon" aria-label="Закрыть" on:click={()=>dialog.close()}><X size={19}/></button>{/if}
   {#if modal==='support'}
     <div class="eyebrow">LEADER TV</div>
     <h2 id="modal-heading">Поддержать на дошик и пиво</h2>
@@ -402,10 +441,45 @@
     {/if}
     <button class="setting" on:click={pick}><Folder size={20}/><span>Папка загрузок<small>{folder}</small></span><ArrowRight size={16}/></button>
     <label class="toggle setting"><input type="checkbox" bind:checked={keep}><span></span>Сохранять историю на этом компьютере</label>
-    <div class="setting"><span>Загрузчик yt-dlp<small>{engine||'Проверка версии…'}</small></span><button class="soft" disabled={updating||!!pending||!!lookup} on:click={()=>checkVersion(true)}><RefreshCw class={updating?'spin':''} size={16}/>Обновить</button></div>
-    {#if engineNote}<small class="note">{engineNote}</small>{/if}
-    <button class="setting" on:click={()=>open('releases')}><span>Версии LTV Drop на GitHub<small>Пока доступны только автору</small></span><ArrowUpRight size={16}/></button>
+    <div class="setting update-heading">
+      <span>Обновления</span>
+      <button disabled={checking||!!updating} on:click={checkUpdates}><RefreshCw class={checking?'spin':''} size={15}/>{checking?'Проверяю…':'Проверить'}</button>
+    </div>
+    <div class="setting update-row">
+      <span>LTV Drop <b>{version}</b>
+        <small class:available={!!newApp}>{checking?'Проверяю версию…':newApp?'Доступна версия '+newApp:appChecked?'Установлена последняя версия':'Проверка недоступна'}</small>
+      </span>
+      {#if newApp&&portable}
+        <button class="soft" disabled={!canUpdate} on:click={()=>show('install')}><Download size={16}/>Обновить</button>
+      {:else}
+        <button class="soft" on:click={()=>open('releases')}>Релиз <ArrowUpRight size={15}/></button>
+      {/if}
+    </div>
+    {#if appNote}<small class="note update-warning" role="status">{appNote}</small>{/if}
+    <div class="setting update-row">
+      <span>Загрузчик yt-dlp <b>{engine}</b>
+        <small class:available={!!newEngine}>{updating==='engine'?'Идёт обновление…':checking?'Проверяю версию…':newEngine?'Доступна версия '+newEngine:engineChecked?'Установлена последняя версия':'Проверка недоступна'}</small>
+      </span>
+      {#if newEngine||!engineChecked}
+        <button class="soft" disabled={!canUpdate||!engine} on:click={updateEngine}><RefreshCw class={updating==='engine'?'spin':''} size={16}/>Обновить</button>
+      {:else}<Check class="up-to-date" size={18}/>{/if}
+    </div>
+    {#if engineNote}<small class="note" role="status">{engineNote}</small>{/if}
+    {#if (pending||lookup)&&updateAvailable}<small class="note">Для обновления дождись завершения загрузок.</small>{/if}
     <small class="note">Загружай материалы, на использование которых у тебя есть разрешение.</small>
+  {:else if modal==='install'}
+    <div class="eyebrow">LTV DROP</div>
+    <h2 id="modal-heading">Обновить до версии {newApp}?</h2>
+    {#if updating==='app'}
+      <p role="status">{updateProgress<100?'Скачиваю архив с GitHub · '+updateProgress+'%':'Проверяю подпись и устанавливаю обновление…'}</p>
+      <progress max="100" value={updateProgress} aria-label="Загрузка обновления"></progress>
+    {:else}
+      <p>Программа скачает ZIP с GitHub, проверит подпись и перезапустится. Настройки, история и скачанные видео сохранятся.</p>
+      <div class="actions">
+        <button class="soft" on:click={()=>show('settings')}>Отмена</button>
+        <button class="primary" disabled={!canUpdate} on:click={installApp}>Обновить и перезапустить</button>
+      </div>
+    {/if}
   {:else}
     <h2 id="modal-heading">{modal==='clear'?'Очистить историю?':'Закрыть LTV Drop?'}</h2>
     <p>{modal==='clear'?'Записи исчезнут из истории. Файлы останутся на диске.':'Текущие загрузки прервутся. Уже сохранённые файлы останутся на диске.'}</p>

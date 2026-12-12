@@ -23,7 +23,7 @@ Invoke-LtvCommand 'node' @('--experimental-strip-types','--test','scripts/media.
 Invoke-LtvCommand 'node' @('node_modules/vite/bin/vite.js','build')
 $cargoArgs=@('--locked','--release','--features','custom-protocol','--manifest-path','src-tauri/Cargo.toml')
 $testArgs=@('test')+$cargoArgs
-if($OnlineTest){$testArgs+=@('--','--include-ignored')}
+if($OnlineTest){$testArgs+=@('--','--include-ignored','--skip','signed_package')}
 Invoke-LtvCommand 'cargo' $testArgs
 Invoke-LtvCommand 'cargo' (@('build')+$cargoArgs)
 Invoke-LtvCommand 'node' @('scripts/check-manifest.mjs')

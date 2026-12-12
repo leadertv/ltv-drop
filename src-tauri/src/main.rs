@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod engine;
 mod process;
+mod update;
 use process::HIDDEN;
 use serde_json::{json, Value};
 use std::{
@@ -68,7 +69,7 @@ fn init(app: AppHandle) -> Result<Value, String> {
         .unwrap()
         .insert(path.clone());
     Ok(
-        json!({"folder":path,"version":app.package_info().version.to_string(),"error":tools(&app).err()}),
+        json!({"folder":path,"version":app.package_info().version.to_string(),"portable":update::portable(),"error":tools(&app).err()}),
     )
 }
 #[tauri::command]
@@ -122,7 +123,7 @@ fn external(target: String) -> Result<(), String> {
     let link = match target.as_str() {
         "site" => "https://leadertv.ru/",
         "support" => "https://boosty.to/leadertv",
-        "releases" => "https://github.com/leadertv/ltv-drop/releases",
+        "releases" => "https://github.com/leadertv/ltv-drop/releases/latest",
         _ => return Err("Неизвестный адрес.".into()),
     };
     let root = std::env::var_os("SystemRoot").ok_or("Не найден браузер.")?;
@@ -209,6 +210,43 @@ async fn engine_version(app: AppHandle, update: bool) -> Result<String, String> 
     }
     result.map_err(|e| e.to_string())?
 }
+#[tauri::command]
+async fn check_release(engine: Option<String>) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || match engine {
+        Some(version) => update::engine_check(&version),
+        None => update::check(),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn install_release(app: AppHandle, version: String) -> Result<(), String> {
+    let state = app.state::<Shared>();
+    {
+        let mut jobs = state.jobs.lock().unwrap();
+        if jobs.updating || !jobs.stop.is_empty() {
+            return Err("Дождись завершения всех загрузок.".into());
+        }
+        jobs.updating = true;
+    }
+    let window = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        update::install(&version, |percent| {
+            let _ = window.emit("update-progress", percent);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    if result.is_ok() {
+        app.exit(0);
+    } else {
+        state.jobs.lock().unwrap().updating = false;
+    }
+    result
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Shared::default())
@@ -221,7 +259,9 @@ fn main() {
             inspect,
             download,
             cancel,
-            engine_version
+            engine_version,
+            check_release,
+            install_release
         ])
         .run(tauri::generate_context!())
         .expect("Не удалось запустить LTV Drop");
