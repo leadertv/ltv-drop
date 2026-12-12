@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod engine;
 mod process;
+mod source;
 mod update;
 use process::HIDDEN;
 use serde_json::{json, Value};

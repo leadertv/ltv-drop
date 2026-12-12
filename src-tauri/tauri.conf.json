@@ -1,7 +1,7 @@
 {
   "$schema":"https://schema.tauri.app/config/2",
   "productName": "LTV Drop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "ru.leadertv.drop",
   "build": {
     "frontendDist": "../dist",
@@ -16,7 +16,7 @@
       "theme":"Dark","center":true,"backgroundColor":"#101113"
     }],
     "security": {
-      "csp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'",
+      "csp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: https://i.ytimg.com https://*.rtbcdn.ru https://*.rutube.ru https://*.userapi.com https://*.okcdn.ru https://*.vkuser.net https://*.vkvideo.ru https://*.tiktokcdn.com https://*.tiktokcdn-eu.com https://*.tiktokcdn-us.com https://*.cdninstagram.com https://*.fbcdn.net; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'",
       "capabilities":[{"identifier":"default","windows":["main"],"permissions":[
         "core:event:default","core:window:allow-close","core:window:allow-destroy",
         "core:window:allow-start-dragging","core:window:allow-internal-toggle-maximize",

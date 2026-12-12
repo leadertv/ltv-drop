@@ -57,10 +57,29 @@ impl Job {
 
 pub fn clean_error(raw: &str) -> String {
     let l = raw.to_lowercase();
-    let msg = if l.contains("not a bot") || l.contains("sign in") || l.contains("login required") {
-        "YouTube требует вход или подтверждение. Приложение работает с открытыми роликами."
-    } else if l.contains("private video") || l.contains("members-only") {
+    let msg = if [
+        "not a bot",
+        "sign in",
+        "login required",
+        "log in",
+        "not logged in",
+        "empty media response",
+    ]
+    .iter()
+    .any(|s| l.contains(s))
+    {
+        "Площадка требует вход или подтверждение. Загрузка доступна только для открытых видео."
+    } else if l.contains("private video")
+        || l.contains("members-only")
+        || l.contains("private account")
+    {
         "Доступ к ролику ограничен автором."
+    } else if l.contains("fragment")
+        && (l.contains("unavailable") || l.contains("not found") || l.contains("giving up"))
+    {
+        "Не удалось получить все части видео. Проверь соединение и повтори загрузку."
+    } else if l.contains("unsupported url") || l.contains("no suitable extractor") {
+        "Ссылка устарела или ведёт не к ролику. Открой видео и скопируй полную ссылку."
     } else if l.contains("unavailable") || l.contains("not available in your country") {
         "Видео недоступно. Проверь ссылку и доступность ролика в браузере."
     } else if l.contains("requested format") || l.contains("no video formats") {
@@ -70,15 +89,13 @@ pub fn clean_error(raw: &str) -> String {
     } else if l.contains("permission denied") || l.contains("access is denied") {
         "Не удалось записать файл. Выбери другую папку."
     } else if l.contains("403") || l.contains("429") || l.contains("forbidden") {
-        "YouTube отклонил запрос. Попробуй позже или обнови yt-dlp в настройках."
+        "Площадка отклонила запрос. Попробуй позже или обнови yt-dlp в настройках."
     } else if l.contains("timeout")
         || l.contains("timed out")
         || l.contains("connection")
         || l.contains("10054")
     {
-        "Соединение прервалось. Проверь доступ к YouTube и повтори загрузку."
-    } else if l.contains("unsupported url") {
-        "Проверь ссылку на ролик YouTube."
+        "Соединение прервалось. Проверь доступ к сайту и повтори загрузку."
     } else {
         ""
     };

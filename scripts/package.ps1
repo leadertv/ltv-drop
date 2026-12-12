@@ -2,7 +2,7 @@ param([switch]$PortableOnly)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $version=(Get-Content -LiteralPath (Join-Path $root 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json).version
-if ($version -notmatch '^\d+\.\d+\.\d+$') {throw 'Expected a semantic version'}
+if ($version -notmatch '^\d+\.\d+\.\d+(?:-beta\.\d+)?$') {throw 'Expected a semantic version'}
 $target=Join-Path $root 'src-tauri/target/release'
 & node (Join-Path $PSScriptRoot 'check-manifest.mjs') (Join-Path $target 'ltv-drop.exe')
 if ($LASTEXITCODE -ne 0) {throw 'Application manifest check failed'}
@@ -36,5 +36,6 @@ if(!$PortableOnly){
     Copy-Item -LiteralPath (Join-Path $target "bundle/nsis/LTV Drop_$($version)_x64-setup.exe") -Destination $setup -Force
     $artifacts+=$setup
 }
-$artifacts | ForEach-Object { "$((Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant())  $(Split-Path $_ -Leaf)" } | Set-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt') -Encoding ascii
+$checksum=if($version.Contains('-')){"$name-SHA256SUMS.txt"}else{'SHA256SUMS.txt'}
+$artifacts | ForEach-Object { "$((Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant())  $(Split-Path $_ -Leaf)" } | Set-Content -LiteralPath (Join-Path $release $checksum) -Encoding ascii
 Get-Item -LiteralPath $artifacts | Select-Object Name,Length

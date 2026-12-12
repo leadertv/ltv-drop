@@ -5,12 +5,13 @@
   import {getCurrentWindow} from '@tauri-apps/api/window';
   import {Moon,Sun,Contrast,Minus,CloudDownload} from '@lucide/svelte';
   import {ArrowUpRight,ArrowDownToLine,Heart,Settings,ClipboardPaste,Link2,History,Folder,FolderOpen,FolderCog,ChevronDown,Check,Clapperboard,Layers,Music2,Scissors,X,Copy,RefreshCw,LoaderCircle,TriangleAlert,ListVideo,Trash2,ArrowRight,Clock3,Globe,Pause,Play,Square,Search,Download,Languages,RotateCcw} from '@lucide/svelte';
-  import {parse,choose,languages,languageName,formats,resolutions,qualityLabel,seconds,size,time} from './media';
+  import {parse,choose,languages,languageName,formats,resolutions,qualityLabel,seconds,size,time,platform,sourceUrl} from './media';
+  import Poster from './Poster.svelte';
   import type {Options,Mode,Plan,Video} from './media';
 
   type Saved={id:string;title:string;label:string;path:string;bytes:number;date:number};
   type Progress={phase:string;percent:number;speed:string};
-  type Job={key:number;id:string;title:string;folder:string;options:Options;video?:Video;plan?:Plan;
+  type Job={key:number;id:string;title:string;folder:string;options:Options;video?:Video;plan?:Plan;thumbnail?:string;
     state:'wait'|'active'|'done'|'failed'|'cancelled';error?:string;progress?:Progress;saved?:Saved;stop?:boolean};
   type Dialog='support'|'settings'|'clear'|'exit'|'install';
   const profiles=[{name:'Для монтажа',id:'edit' as const,icon:Clapperboard},{name:'Как есть',id:'raw' as const,icon:Layers},{name:'Только звук',id:'audio' as const,icon:Music2}];
@@ -57,7 +58,7 @@
   if(!Object.hasOwn(formats,mode))mode='edit';
   if(!formats[mode].includes(ext))ext=formats[mode][0];
   let language='',clip=false,start='00:00',end='00:30';
-  let folder='',version='0.3.0',engine='',engineNote='',setupError='';
+  let folder='',version='0.4.0',engine='',engineNote='',setupError='';
   let portable=false,checking=false,updating:''|'app'|'engine'='',updateProgress=0;
   let newApp='',newEngine='',appNote='',appChecked=false,engineChecked=false;
   $: updateAvailable=!!(newApp||newEngine);
@@ -68,7 +69,7 @@
   let timer:ReturnType<typeof setTimeout>,toastTimer:ReturnType<typeof setTimeout>,toast='';
   let jobs:Job[]=[],busy=false,paused=false,history:Saved[]=stored('history',[]),query='';
   let keep=stored('keep',true),plan:Plan|undefined;
-  const thumb=(id:string)=>'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
+  const sites=['YouTube','RUTUBE','TikTok','Instagram','VK Видео'];
   function message(s:unknown){toast=String(s);clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast='',4300)}
   function show(next:Dialog){modal=next;copied=false;if(!dialog.open)dialog.showModal()}
   function open(target:string){invoke('external',{target}).catch(message)}
@@ -120,12 +121,13 @@
   $: store('quality',quality);
   $: store('keep',keep);
   $: entries=parse(input);
+  $: activeSites=new Set(entries.ids.map(platform));
   $: multi=entries.ids.length>1;
   $: qs=preview&&!multi?resolutions(preview,ext):[4320,2160,1440,1080,720,480,360];
   $: actualQuality=quality===0?0:qs.find(n=>n<=quality)??qs.at(-1)??0;
   $: langs=preview&&!multi?languages(preview):[];
   $: selectedLanguage=langs.includes(language)?language:langs[0]||'';
-  $: segmentError=clip&&(!(seconds(start)>=0&&seconds(end)>seconds(start))||!!preview&&seconds(end)>preview.duration);
+  $: segmentError=clip&&(!(seconds(start)>=0&&seconds(end)>seconds(start))||!!preview&&preview.duration>0&&seconds(end)>preview.duration);
   $: options={mode,ext,quality:actualQuality,language:selectedLanguage,section:clip?[seconds(start),seconds(end)]:null} as Options;
   let planError='';
   $: {
@@ -135,7 +137,7 @@
   $: ready=!!folder&&!setupError&&!entries.errors&&!!entries.ids.length&&!lookup&&!error&&!segmentError&&!updating&&(multi||!!plan);
   $: completed=jobs.filter(j=>['done','cancelled'].includes(j.state)).length;
   $: pending=jobs.filter(j=>['active','wait'].includes(j.state)).length;
-  $: found=history.filter(h=>(h.title+' '+h.label).toLowerCase().includes(query.trim().toLowerCase()));
+  $: found=history.filter(h=>(h.title+' '+platform(h.id)+' '+h.label).toLowerCase().includes(query.trim().toLowerCase()));
   function cancelLookup(){
     clearTimeout(timer);
     if(lookup)invoke('cancel',{key:lookup}).catch(()=>{});
@@ -146,13 +148,13 @@
     const {ids,errors}=parse(input);
     if(ids.length>1||!input.trim())clip=false;
     if(!input.trim())return;
-    if(errors||!ids.length){error='Нужны ссылки на отдельные ролики, Shorts или записи эфиров YouTube.';return}
+    if(errors||!ids.length){error='Проверь ссылки. Нужны отдельные открытые видео с площадок из списка выше.';return}
     if(ids.length>1)return;
     const key=++serial;lookup=key;
     timer=setTimeout(async()=>{
       try{
         const data=await invoke<Video>('inspect',{id:ids[0],key});
-        if(lookup===key){preview=data;start='00:00';end=time(Math.min(30,data.duration))}
+        if(lookup===key){preview=data;start='00:00';end=time(Math.min(30,data.duration||30))}
       }catch(e){if(lookup===key)error=String(e)}
       finally{if(lookup===key)lookup=0}
     },delay);
@@ -160,7 +162,7 @@
   async function paste(){
     try{
       const text=await invoke<string>('paste_links');
-      if(!parse(text).ids.length){message('Скопируй ссылку на YouTube и попробуй снова.');return}
+      if(!parse(text).ids.length){message('Скопируй ссылку на видео и попробуй снова.');return}
       change(text.trim().split(/\s+/).join(' '),0)
     }catch(e){message(e)}
   }
@@ -172,9 +174,10 @@
   function add(){
     if(!ready)return;
     let count=0;
-    for(const id of entries.ids){
+    for(const key of entries.ids){
+      const id=preview?.id||key;
       if(jobs.some(j=>j.id===id&&j.folder===folder&&['active','wait'].includes(j.state)&&JSON.stringify(j.options)===JSON.stringify(options)))continue;
-      jobs.push({key:++serial,id,title:preview?.title||'youtu.be/'+id,folder,options:{...options},video:preview,state:'wait'});count++;
+      jobs.push({key:++serial,id,title:preview?.title||sourceUrl(id).replace('https://',''),folder,options:{...options},video:preview,thumbnail:preview?.thumbnail,state:'wait'});count++;
     }
     if(!count){message('Уже есть в очереди.');return}
     refresh();change('');pump();
@@ -187,7 +190,7 @@
     try{
       const v=j.video||await invoke<Video>('inspect',{key:j.key,id:j.id});
       if(j.stop)throw Error('Отменено');
-      j.title=v.title;j.plan=choose(v,j.options);refresh();
+      j.id=v.id;j.title=v.title;j.thumbnail=v.thumbnail;j.plan=choose(v,j.options);refresh();
       const f=await invoke<{path:string;bytes:number}>('download',{key:j.key,folder:j.folder,request:j.plan.request});
       const detail=j.options.section?' · '+j.options.section.map(time).join('–'):'';
       const row={...f,id:j.id,title:j.title,label:j.plan.label+detail,date:Date.now()};
@@ -268,8 +271,10 @@
   {#if page==='downloads'}
     <div class="titlebar">
       <div>
-        <div class="eyebrow">LTV DROP</div>
-        <h1>Скачать с <em>YouTube</em></h1>
+        <div class="eyebrow sites">
+          {#each sites as site}<span class:active={activeSites.has(site)}>{site}</span>{/each}
+        </div>
+        <h1>Скачать <em>видео</em></h1>
       </div>
       <div class="location">
         <button class="where" title={'Открыть папку · '+folder} on:click={()=>reveal(folder)}><Folder size={17}/><span dir="rtl">{folder}</span></button>
@@ -279,7 +284,7 @@
     {#if setupError}<div class="error" role="alert">{setupError}</div>{/if}
     <div class="linkbox">
       <Link2 size={21}/>
-      <input bind:this={field} value={input} on:input={e=>change(e.currentTarget.value)} on:paste={fromClipboard} on:keydown={e=>{if(e.key==='Enter'){if(ready)add();else if(error)change(input,0)}}} placeholder="Ссылка на видео или несколько ссылок через пробел" aria-label="Ссылки на YouTube" autocomplete="off" spellcheck="false">
+      <input bind:this={field} value={input} on:input={e=>change(e.currentTarget.value)} on:paste={fromClipboard} on:keydown={e=>{if(e.key==='Enter'){if(ready)add();else if(error)change(input,0)}}} placeholder="Ссылка на видео или несколько ссылок через пробел" aria-label="Ссылки на видео" autocomplete="off" spellcheck="false">
       {#if input}
         <button class="icon" aria-label="Очистить" on:click={()=>{change('');field.focus()}}><X size={18}/></button>
       {/if}
@@ -289,9 +294,10 @@
     <div class="panel">
       <div class="art" class:empty={!preview}>
         {#if preview}
-          <img class="thumb" src={thumb(preview.id)} alt="" referrerpolicy="no-referrer">
+          <Poster id={preview.id} thumbnail={preview.thumbnail} large/>
           <div class="shade"></div>
-          <div class="duration">{time(preview.duration)}</div>
+          <div class="picture-label"><span></span>{platform(preview.id)}</div>
+          {#if preview.duration>0}<div class="duration">{time(preview.duration)}</div>{/if}
           <div class="caption"><strong>{preview.title}</strong><span>{preview.author}</span></div>
         {:else if lookup||multi}
           <div class="shade"></div>
@@ -326,7 +332,7 @@
             </label>
           {/if}
           <label>Формат
-            <span class="select"><select bind:value={ext}>{#each formats[mode] as format}<option value={format}>{format.toUpperCase()}</option>{/each}</select><ChevronDown size={16}/></span>
+            <span class="select"><select bind:value={ext}>{#each formats[mode] as format}<option value={format} disabled={format==='webm'&&!!preview&&!preview.formats.some(s=>s.ext==='webm'&&s.vcodec!=='none')}>{format.toUpperCase()}</option>{/each}</select><ChevronDown size={16}/></span>
           </label>
         </div>
         <div class="hint" class:warn={planError||plan?.convert}>
@@ -363,8 +369,8 @@
       <div class="list">
         {#each jobs as j (j.key)}
           <div class="item">
-            <img src={thumb(j.id)} alt="" referrerpolicy="no-referrer">
-            <div class="info"><strong>{j.title}</strong><small>{j.plan?.label||j.options.ext.toUpperCase()} {#if j.saved} · {size(j.saved.bytes)}{/if}</small>
+            <Poster id={j.id} thumbnail={j.thumbnail}/>
+            <div class="info"><strong>{j.title}</strong><small>{platform(j.id)} · {j.plan?.label||j.options.ext.toUpperCase()} {#if j.saved} · {size(j.saved.bytes)}{/if}</small>
               {#if j.state==='failed'}<small class="warn">{j.error}</small>{/if}
             </div>
             {#if j.state==='active'&&j.progress}
@@ -395,14 +401,14 @@
     <div class="titlebar"><div><div class="eyebrow">LTV DROP</div><h1>История загрузок</h1></div>
       {#if history.length}<button class="soft" on:click={()=>show('clear')}><Trash2 size={16}/>Очистить историю</button>{/if}
     </div>
-    {#if history.length}<div class="linkbox"><Search size={18}/><input placeholder="Поиск по названию или формату" aria-label="Поиск" bind:value={query}></div>{/if}
+    {#if history.length}<div class="linkbox"><Search size={18}/><input placeholder="Поиск по названию, площадке или формату" aria-label="Поиск" bind:value={query}></div>{/if}
     {#if found.length}
       <div class="list">
       {#each found as row}
         <div class="item">
-          <img src={thumb(row.id)} alt="" referrerpolicy="no-referrer">
+          <Poster id={row.id}/>
           <div class="info"><strong>{row.title}</strong><small>{row.label} · {size(row.bytes)} · {new Date(row.date).toLocaleDateString('ru-RU')}</small></div>
-          <button class="icon" title="Загрузить ещё раз" aria-label="Загрузить ещё раз" on:click={()=>{page='downloads';change('https://youtu.be/'+row.id,0)}}><Download size={18}/></button>
+          <button class="icon" title="Загрузить ещё раз" aria-label="Загрузить ещё раз" on:click={()=>{page='downloads';change(sourceUrl(row.id),0)}}><Download size={18}/></button>
           <button class="icon" title={row.path} aria-label="Показать файл" on:click={()=>reveal(row.path,true)}><FolderOpen size={18}/></button>
         </div>
       {/each}
