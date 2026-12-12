@@ -1,4 +1,4 @@
-LTV Drop 0.1.1 • LeadER TV
+LTV Drop 0.2.0 • LeadER TV
 https://leadertv.ru/
 
 The application starts independent command-line programs. These programs

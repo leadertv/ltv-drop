@@ -3,6 +3,7 @@
   import {invoke,isTauri} from '@tauri-apps/api/core';
   import {listen} from '@tauri-apps/api/event';
   import {getCurrentWindow} from '@tauri-apps/api/window';
+  import {Moon,Sun,Contrast,Minus} from '@lucide/svelte';
   import {ArrowUpRight,ArrowDownToLine,Heart,Settings,ClipboardPaste,Link2,History,Folder,FolderOpen,FolderCog,ChevronDown,Check,Clapperboard,Layers,Music2,Scissors,X,Copy,RefreshCw,LoaderCircle,TriangleAlert,ListVideo,Trash2,ArrowRight,Clock3,Globe,Pause,Play,Square,Search,Download,Languages,RotateCcw} from '@lucide/svelte';
   import {parse,choose,languages,languageName,formats,resolutions,qualityLabel,seconds,size,time} from './media';
   import type {Options,Mode,Plan,Video} from './media';
@@ -19,11 +20,44 @@
     try{return JSON.parse(localStorage.getItem('ltv.'+key)||'null')??initial}catch{return initial}
   }
   function store(key:string,value:unknown){try{localStorage.setItem('ltv.'+key,JSON.stringify(value))}catch{}}
+  const themes=[
+    {id:'dark',label:'Тёмная',icon:Moon},
+    {id:'light',label:'Светлая',icon:Sun},
+    {id:'cute',label:'Няшная',icon:Contrast}
+  ] as const;
+  type Theme=typeof themes[number];
+  const savedTheme=stored<string>('theme','dark');
+  let theme:Theme=themes.find(t=>t.id===savedTheme)??themes[0];
+  const win=native?getCurrentWindow():null;
+  let systemFrame=false,changingFrame=false,maximized=false,frameError='';
+  $: customFrame=native&&!systemFrame;
+  $: maximizeLabel=maximized?'Восстановить':'Развернуть';
+  $: nextTheme=themes[(themes.indexOf(theme)+1)%themes.length];
+  $: themeLabel='Сменить тему. Сейчас '+theme.label.toLowerCase()+', следующая — '+nextTheme.label.toLowerCase()+'.';
+  $: {
+    document.documentElement.dataset.theme=theme.id;
+    store('theme',theme.id);
+    win?.setTheme(theme.id==='dark'?'dark':'light').catch(message);
+  }
+  async function setFrame(enabled:boolean){
+    if(!win||changingFrame)return;
+    changingFrame=true;frameError='';
+    try{
+      await win.setDecorations(enabled);
+      systemFrame=enabled;
+      store('systemFrame',enabled);
+      syncMaximized();
+    }catch{
+      frameError='Не удалось изменить рамку окна. Попробуй ещё раз.';
+      message(frameError);
+    }finally{changingFrame=false}
+  }
+  function syncMaximized(){win?.isMaximized().then(value=>maximized=value).catch(message)}
   let mode:Mode=stored('mode','edit'), ext=stored<string>('format','mp4'),quality=stored<number>('quality',1440);
   if(!Object.hasOwn(formats,mode))mode='edit';
   if(!formats[mode].includes(ext))ext=formats[mode][0];
   let language='',clip=false,start='00:00',end='00:30';
-  let folder='',version='0.1.1',engine='',engineNote='',updating=false,setupError='';
+  let folder='',version='0.2.0',engine='',engineNote='',updating=false,setupError='';
   let page:'downloads'|'history'='downloads',dialog:HTMLDialogElement,modal:Dialog='settings',copied=false;
   let input='',field:HTMLInputElement,preview:Video|undefined,error='',lookup=0,serial=0;
   let timer:ReturnType<typeof setTimeout>,toastTimer:ReturnType<typeof setTimeout>,toast='';
@@ -142,33 +176,55 @@
     await getCurrentWindow().destroy()
   }
   onMount(()=>{
-    if(!native){folder='Загрузки\\LTV Drop';return}
+    if(!win){folder='Загрузки\\LTV Drop';return}
+    if(stored<boolean>('systemFrame',false)===true)setFrame(true);
+    syncMaximized();
+    const resize=win.onResized(syncMaximized);
     invoke<{folder:string;version:string;error?:string}>('init').then(s=>{folder=s.folder;version=s.version;setupError=s.error||''}).catch(e=>setupError=String(e));
     const off=listen<{key:number;progress:Progress}>('drop-progress',e=>{
       const job=jobs.find(j=>j.key===e.payload.key);
       if(job){job.progress=e.payload.progress;refresh()}
     });
-    const close=getCurrentWindow().onCloseRequested(event=>{
+    const close=win.onCloseRequested(event=>{
       if(pending||updating){event.preventDefault();if(updating)message('Дождись завершения обновления.');else show('exit')}
     });
-    return ()=>{off.then(f=>f());close.then(f=>f());cancelLookup()}
+    return ()=>{off.then(f=>f());close.then(f=>f());resize.then(f=>f());cancelLookup()}
   });
 </script>
 
 <svelte:window on:keydown={e=>{if(e.ctrlKey&&e.key.toLowerCase()==='v'&&!dialog.open&&page==='downloads'&&!(e.target instanceof HTMLInputElement)){e.preventDefault();paste()}}}/>
-<header>
-  <div class="wrap head">
-    <button class="brand" aria-label="LTV Drop, главная" on:click={()=>page='downloads'}><img src="/mark.svg" alt=""><span>LeadER <em>TV</em></span></button>
+<header class:custom={customFrame} data-tauri-drag-region={customFrame?'deep':undefined}>
+  <div class="head">
+    <button class="brand" aria-label="LTV Drop, главная" on:click={()=>page='downloads'}>
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="1" y="2" width="46" height="44" rx="11" fill="var(--logo)"/>
+        <path fill="#fff" transform="translate(4 6)" d="M3 5h20l13 11.2a2.3 2.3 0 0 1 0 3.6L23 31H3l6-9h9l-3.5 5L28 18 14.5 9l3.5 5H9z"/>
+      </svg>
+      <span>LTV <em>Drop</em></span>
+    </button>
     <nav>
       <button class:current={page==='downloads'} on:click={()=>page='downloads'}>Загрузки {#if pending}<small>{pending}</small>{/if}</button>
       <button class:current={page==='history'} on:click={()=>page='history'}>История</button>
     </nav>
     <div class="spacer"></div>
     <button class="site" on:click={()=>open('site')} title="Наш сайт · https://leadertv.ru">Наш сайт <ArrowUpRight size={16}/></button>
-    <button class="soft support" on:click={()=>show('support')}><Heart size={17}/> Поддержать</button>
-    <button class="icon" aria-label="Настройки" title="Настройки" on:click={()=>show('settings')}><Settings size={20}/></button>
+    <button class="soft support" title="Поддержать" aria-label="Поддержать" on:click={()=>show('support')}><Heart size={17}/> <span>Поддержать</span></button>
+    <div class="preferences">
+      <button class="icon theme" aria-label={themeLabel} title={themeLabel} on:click={()=>theme=nextTheme}><svelte:component this={theme.icon} size={20}/></button>
+      <button class="icon" aria-label="Настройки" title="Настройки" on:click={()=>show('settings')}><Settings size={20}/></button>
+    </div>
+    {#if customFrame}
+      <div class="window-buttons" role="group" aria-label="Управление окном">
+        <button aria-label="Свернуть" title="Свернуть" on:click={()=>win?.minimize().catch(message)}><Minus size={17}/></button>
+        <button aria-label={maximizeLabel} title={maximizeLabel} on:click={()=>win?.toggleMaximize().catch(message)}>
+          {#if maximized}<Copy size={15}/>{:else}<Square size={15}/>{/if}
+        </button>
+        <button class="quit" aria-label="Закрыть LTV Drop" title="Закрыть" on:click={()=>win?.close().catch(message)}><X size={18}/></button>
+      </div>
+    {/if}
   </div>
 </header>
+<div class="content">
 <main class="wrap">
   {#if page==='downloads'}
     <div class="titlebar">
@@ -316,6 +372,7 @@
   {/if}
 </main>
 <footer class="wrap"><span>LTV Drop v{version}</span><button title="Открыть сайт" on:click={()=>open('site')}><Globe size={14}/>leadertv.ru</button></footer>
+</div>
 {#if toast}<div class="toast" role="status">{toast}</div>{/if}
 <dialog bind:this={dialog} aria-labelledby="modal-heading">
   <button class="close icon" aria-label="Закрыть" on:click={()=>dialog.close()}><X size={19}/></button>
@@ -331,6 +388,18 @@
     {#if toast}<small class="note">{toast}</small>{/if}
   {:else if modal==='settings'}
     <div class="eyebrow">LTV DROP · V{version}</div><h2 id="modal-heading">Настройки</h2>
+    <div class="switch theme-list" role="group" aria-label="Тема оформления">
+      {#each themes as t}
+        <button aria-pressed={t.id===theme.id} on:click={()=>theme=t}><svelte:component this={t.icon} size={16}/>{t.label}</button>
+      {/each}
+    </div>
+    {#if native}
+      <label class="toggle setting">
+        <input type="checkbox" checked={systemFrame} disabled={changingFrame} on:click|preventDefault={()=>setFrame(!systemFrame)}>
+        <span></span>Стандартная рамка Windows
+      </label>
+      {#if frameError}<small class="note warn" role="alert">{frameError}</small>{/if}
+    {/if}
     <button class="setting" on:click={pick}><Folder size={20}/><span>Папка загрузок<small>{folder}</small></span><ArrowRight size={16}/></button>
     <label class="toggle setting"><input type="checkbox" bind:checked={keep}><span></span>Сохранять историю на этом компьютере</label>
     <div class="setting"><span>Загрузчик yt-dlp<small>{engine||'Проверка версии…'}</small></span><button class="soft" disabled={updating||!!pending||!!lookup} on:click={()=>checkVersion(true)}><RefreshCw class={updating?'spin':''} size={16}/>Обновить</button></div>
