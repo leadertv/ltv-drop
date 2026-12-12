@@ -3,7 +3,7 @@
   import {invoke,isTauri} from '@tauri-apps/api/core';
   import {listen} from '@tauri-apps/api/event';
   import {getCurrentWindow} from '@tauri-apps/api/window';
-  import {Moon,Sun,Contrast,Minus,CloudDownload} from '@lucide/svelte';
+  import {Moon,Sun,Contrast,Minus,CloudDownload,Cookie,ShieldCheck,ArrowLeft,FileText} from '@lucide/svelte';
   import {ArrowUpRight,ArrowDownToLine,Heart,Settings,ClipboardPaste,Link2,History,Folder,FolderOpen,FolderCog,ChevronDown,Check,Clapperboard,Layers,Music2,Scissors,X,Copy,RefreshCw,LoaderCircle,TriangleAlert,ListVideo,Trash2,ArrowRight,Clock3,Globe,Pause,Play,Square,Search,Download,Languages,RotateCcw} from '@lucide/svelte';
   import {parse,choose,languages,languageName,formats,resolutions,qualityLabel,seconds,size,time,platform,sourceUrl} from './media';
   import Poster from './Poster.svelte';
@@ -13,7 +13,9 @@
   type Progress={phase:string;percent:number;speed:string};
   type Job={key:number;id:string;title:string;folder:string;options:Options;video?:Video;plan?:Plan;thumbnail?:string;
     state:'wait'|'active'|'done'|'failed'|'cancelled';error?:string;progress?:Progress;saved?:Saved;stop?:boolean};
-  type Dialog='support'|'settings'|'clear'|'exit'|'install';
+  type Dialog='support'|'settings'|'clear'|'exit'|'install'|'cookies';
+  type CookieStatus={enabled:boolean;remember:boolean;warning:string|null;sites:string[]};
+  type CookieAction='choose'|'enable'|'disable'|'remember'|'session'|'forget';
   const profiles=[{name:'Для монтажа',id:'edit' as const,icon:Clapperboard},{name:'Как есть',id:'raw' as const,icon:Layers},{name:'Только звук',id:'audio' as const,icon:Music2}];
   const card=(import.meta.env.VITE_DONATION_CARD||'').replace(/\D/g,'');
   const native=isTauri();
@@ -58,7 +60,7 @@
   if(!Object.hasOwn(formats,mode))mode='edit';
   if(!formats[mode].includes(ext))ext=formats[mode][0];
   let language='',clip=false,start='00:00',end='00:30';
-  let folder='',version='0.4.0',engine='',engineNote='',setupError='';
+  let folder='',version='0.5.0',engine='',engineNote='',setupError='';
   let portable=false,checking=false,updating:''|'app'|'engine'='',updateProgress=0;
   let newApp='',newEngine='',appNote='',appChecked=false,engineChecked=false;
   $: updateAvailable=!!(newApp||newEngine);
@@ -69,9 +71,37 @@
   let timer:ReturnType<typeof setTimeout>,toastTimer:ReturnType<typeof setTimeout>,toast='';
   let jobs:Job[]=[],busy=false,paused=false,history:Saved[]=stored('history',[]),query='';
   let keep=stored('keep',true),plan:Plan|undefined;
+  let cookies:CookieStatus={enabled:false,remember:true,sites:[],warning:null},cookieBusy=false,cookieError='',cookieNotice='';
+  $: cookieLocked=cookieBusy||!!updating||busy||!!lookup;
+  $: cookieSummary=cookies.warning?'Выбери файл заново':cookies.enabled?'По запросу сайта · '+cookies.sites.join(', '):
+    cookies.sites.length?'Выключено · '+(cookies.remember?'Сохранено на этом ПК':'До выхода'):'Выключено';
   const sites=['YouTube','RUTUBE','TikTok','Instagram','VK Видео'];
   function message(s:unknown){toast=String(s);clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast='',4300)}
-  function show(next:Dialog){modal=next;copied=false;if(!dialog.open)dialog.showModal()}
+  function show(next:Dialog){
+    modal=next;copied=false;cookieError='';cookieNotice='';
+    if(!dialog.open)dialog.showModal();
+    dialog.scrollTop=0;
+  }
+  async function configureCookies(action:CookieAction){
+    if(cookieLocked)return;
+    cookieBusy=true;cookieError='';cookieNotice='';
+    try {
+      const state=await invoke<CookieStatus|null>('cookie_settings',{action});
+      if(!state)return;
+      cookies=state;
+      cookieNotice=action==='forget'?'Cookies удалены из LTV Drop. Исходный файл не изменён.':
+        action==='session'?'После выхода потребуется выбрать файл заново.':
+        action==='remember'?(state.sites.length?'Cookies сохранены в профиле Windows.':'Запоминание включено.'):
+        action==='disable'?'Cookies выключены.':'';
+      // Discard any authenticated format choices when switching sessions.
+      if(action!=='session'&&action!=='remember'){
+        for(const job of jobs)if(job.state==='wait'&&job.video?.usedCookies)job.video=undefined;
+        const retryLogin=error.includes('cookies.txt')&&state.enabled&&state.sites.some(s=>activeSites.has(s));
+        if(preview?.usedCookies||retryLogin)change(input,0);
+      }
+    }catch(e){cookieError=String(e)}
+    finally{cookieBusy=false}
+  }
   function open(target:string){invoke('external',{target}).catch(message)}
   function reveal(path:string,select=false){invoke('reveal',{path,select}).catch(message)}
   async function pick(){try{folder=(await invoke<string|null>('pick_folder',{current:folder}))||folder}catch(e){message(e)}}
@@ -148,7 +178,7 @@
     const {ids,errors}=parse(input);
     if(ids.length>1||!input.trim())clip=false;
     if(!input.trim())return;
-    if(errors||!ids.length){error='Проверь ссылки. Нужны отдельные открытые видео с площадок из списка выше.';return}
+    if(errors||!ids.length){error='Проверь ссылки. Нужны отдельные видео с площадок из списка выше.';return}
     if(ids.length>1)return;
     const key=++serial;lookup=key;
     timer=setTimeout(async()=>{
@@ -216,8 +246,8 @@
     if(stored<boolean>('systemFrame',false)===true)setFrame(true);
     syncMaximized();
     const resize=win.onResized(syncMaximized);
-    invoke<{folder:string;version:string;portable:boolean;error?:string}>('init').then(s=>{
-      folder=s.folder;version=s.version;portable=s.portable;setupError=s.error||'';
+    invoke<{folder:string;version:string;portable:boolean;error?:string;cookies:CookieStatus}>('init').then(s=>{
+      folder=s.folder;version=s.version;portable=s.portable;setupError=s.error||'';cookies=s.cookies;
     }).catch(e=>setupError=String(e));
     checkUpdates();
     const checkTimer=setInterval(()=>{if(!dialog.open)checkUpdates()},6*60*60*1000);
@@ -290,13 +320,18 @@
       {/if}
       <button class="soft paste" on:click={paste}><ClipboardPaste size={16}/>Вставить <kbd>Ctrl V</kbd></button>
     </div>
-    {#if error}<div class="error" role="alert"><TriangleAlert size={18}/><span>{error}</span><button on:click={()=>change(input,0)}>Повторить</button></div>{/if}
+    {#if error}
+      <div class="error" role="alert"><TriangleAlert size={18}/><span>{error}</span>
+        {#if error.includes('cookies.txt')}<button on:click={()=>show('cookies')}><Cookie size={16}/>Cookies</button>{/if}
+        <button on:click={()=>change(input,0)}>Повторить</button>
+      </div>
+    {/if}
     <div class="panel">
       <div class="art" class:empty={!preview}>
         {#if preview}
           <Poster id={preview.id} thumbnail={preview.thumbnail} large/>
           <div class="shade"></div>
-          <div class="picture-label"><span></span>{platform(preview.id)}</div>
+          <div class="picture-label"><span></span>{platform(preview.id)}{#if preview.usedCookies}<Cookie size={14}/>Cookies{/if}</div>
           {#if preview.duration>0}<div class="duration">{time(preview.duration)}</div>{/if}
           <div class="caption"><strong>{preview.title}</strong><span>{preview.author}</span></div>
         {:else if lookup||multi}
@@ -383,7 +418,10 @@
             {:else if j.state==='cancelled'}<small>Отменено</small>{/if}
             <div class="tools">
               {#if j.saved}<button class="icon" aria-label="Показать файл" title="Показать файл" on:click={()=>reveal(j.saved!.path,true)}><FolderOpen size={18}/></button>
-              {:else if ['failed','cancelled'].includes(j.state)}<button class="icon" aria-label="Повторить" title="Повторить" on:click={()=>retry(j)}><RotateCcw size={17}/></button>{/if}
+              {:else if ['failed','cancelled'].includes(j.state)}
+                {#if j.error?.includes('cookies.txt')}<button class="icon" aria-label="Настроить cookies" title="Настроить cookies" on:click={()=>show('cookies')}><Cookie size={17}/></button>{/if}
+                <button class="icon" aria-label="Повторить" title="Повторить" on:click={()=>retry(j)}><RotateCcw size={17}/></button>
+              {/if}
               {#if j.state==='active'||j.state==='wait'}
                 <button class="icon" title="Отменить" aria-label="Отменить" on:click={()=>stop(j)}><Square size={15}/></button>
               {:else}
@@ -416,7 +454,10 @@
     {:else}<div class="quiet"><History size={25}/>{query?'Ничего не найдено':'Здесь будут завершённые загрузки'}</div>{/if}
   {/if}
 </main>
-<footer class="wrap"><span>LTV Drop v{version}</span><button title="Открыть сайт" on:click={()=>open('site')}><Globe size={14}/>leadertv.ru</button></footer>
+<footer class="wrap"><span>LTV Drop v{version}</span>
+  {#if cookies.enabled}<button class="cookie-indicator" title={cookieSummary} on:click={()=>show('cookies')}><Cookie size={14}/>Cookies по запросу</button>{/if}
+  <button title="Открыть сайт" on:click={()=>open('site')}><Globe size={14}/>leadertv.ru</button>
+</footer>
 </div>
 {#if toast}<div class="toast" role="status">{toast}</div>{/if}
 <dialog bind:this={dialog} aria-labelledby="modal-heading" on:cancel={e=>{if(updating==='app')e.preventDefault()}}>
@@ -447,6 +488,11 @@
     {/if}
     <button class="setting" on:click={pick}><Folder size={20}/><span>Папка загрузок<small>{folder}</small></span><ArrowRight size={16}/></button>
     <label class="toggle setting"><input type="checkbox" bind:checked={keep}><span></span>Сохранять историю на этом компьютере</label>
+    {#if native}
+      <button class="setting" on:click={()=>show('cookies')}>
+        <Cookie size={20}/><span>Авторизация и cookies<small class:cookie-on={cookies.enabled} class:cookie-alert={cookies.warning}>{cookieSummary}</small></span><ArrowRight size={16}/>
+      </button>
+    {/if}
     <div class="setting update-heading">
       <span>Обновления</span>
       <button disabled={checking||!!updating} on:click={checkUpdates}><RefreshCw class={checking?'spin':''} size={15}/>{checking?'Проверяю…':'Проверить'}</button>
@@ -473,6 +519,47 @@
     {#if engineNote}<small class="note" role="status">{engineNote}</small>{/if}
     {#if (pending||lookup)&&updateAvailable}<small class="note">Для обновления дождись завершения загрузок.</small>{/if}
     <small class="note">Загружай материалы, на использование которых у тебя есть разрешение.</small>
+  {:else if modal==='cookies'}
+    <button class="back-link" disabled={cookieBusy} on:click={()=>show('settings')}><ArrowLeft size={15}/>Настройки</button>
+    <h2 id="modal-heading">Авторизация и cookies</h2>
+    <p class="cookie-intro">Если для видео нужен вход, LTV Drop повторит запрос с твоими cookies только для этой площадки.</p>
+    <label class="toggle setting">
+      <input type="checkbox" checked={cookies.enabled} disabled={cookieLocked}
+        on:click|preventDefault={()=>configureCookies(cookies.enabled?'disable':cookies.sites.length?'enable':'choose')}>
+      <span></span>Использовать cookies при необходимости
+    </label>
+    <label class="toggle setting">
+      <input type="checkbox" checked={cookies.remember} disabled={cookieLocked}
+        on:click|preventDefault={()=>configureCookies(cookies.remember?'session':'remember')}>
+      <span></span>Запоминать на этом ПК
+    </label>
+    <div class="cookie-file">
+      <FileText size={22}/>
+      <div>
+        <strong>{cookies.warning?'Нужен новый файл':cookies.sites.length?(cookies.remember?'Сохранено на этом ПК':'Только до выхода'):'Файл не выбран'}</strong>
+        {#if cookies.sites.length}
+          <div class="cookie-sites">{#each cookies.sites as site}<span>{site}</span>{/each}</div>
+        {:else}<small>Свой файл cookies.txt в формате Netscape</small>{/if}
+      </div>
+      {#if cookies.sites.length||cookies.warning}
+        <button class="soft" disabled={cookieLocked} on:click={()=>configureCookies('choose')} title="Выбрать свежий cookies.txt"><RefreshCw size={14}/>Обновить</button>
+      {/if}
+    </div>
+    <div class="cookie-privacy"><ShieldCheck size={18}/><small>
+      {cookies.remember?'Windows шифрует копию для твоего профиля. Её хватит до окончания сеанса на сайте.':'Программа забудет cookies при выходе.'}
+      Не передавай исходный файл другим людям — он может дать доступ к аккаунту.
+    </small></div>
+    {#if cookieError||cookies.warning}<small class="note update-warning" role="alert">{cookieError||cookies.warning}</small>
+    {:else if cookieNotice}<small class="note" role="status">{cookieNotice}</small>{/if}
+    {#if cookieLocked&&!cookieBusy}<small class="note">Дождись завершения текущих задач, чтобы изменить настройки.</small>{/if}
+    {#if cookies.sites.length||cookies.warning}
+      <div class="actions cookie-actions">
+        <button class="soft" disabled={cookieLocked} on:click={()=>configureCookies('forget')}><Trash2 size={15}/>Забыть cookies</button>
+        <button class="primary" disabled={cookieBusy} on:click={()=>dialog.close()}>Готово</button>
+      </div>
+    {:else}
+      <button class="primary cookie-choose" disabled={cookieLocked} on:click={()=>configureCookies('choose')}><FolderOpen size={18}/>{cookieBusy?'Выбираю файл…':'Выбрать cookies.txt и включить'}</button>
+    {/if}
   {:else if modal==='install'}
     <div class="eyebrow">LTV DROP</div>
     <h2 id="modal-heading">Обновить до версии {newApp}?</h2>

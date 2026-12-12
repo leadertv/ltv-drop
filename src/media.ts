@@ -5,9 +5,9 @@ export type Stream = {
   abr?:number; tbr?:number; language?:string; language_preference?:number;
   dynamic_range?:string; format_note?:string;
 };
-export type Video = { id:string; title:string; author:string; duration:number; thumbnail?:string; formats:Stream[] };
+export type Video = { id:string; title:string; author:string; duration:number; thumbnail?:string; formats:Stream[]; usedCookies?:boolean };
 export type Options = {mode:Mode; ext:string; quality:number; language:string; section:[number,number]|null};
-export type Request = {id:string; title:string; video:string|null; audio:string|null; silent:boolean; ext:string; quality:string; language:string; section:[number,number]|null};
+export type Request = {id:string; title:string; video:string|null; audio:string|null; silent:boolean; usedCookies:boolean; ext:string; quality:string; language:string; section:[number,number]|null};
 export type Plan = {request:Request; label:string; convert:boolean; bytes:number; fps:number; codec:string};
 export const formats:Record<Mode,string[]> = {edit:['mp4','mov'],raw:['mkv','webm'],audio:['m4a','mp3','wav','opus']};
 // Existing history stores bare YouTube IDs. Other services have a namespace
@@ -173,7 +173,7 @@ export function choose(video:Video,opt:Options):Plan{
   const bytesOf=(s?:Stream)=>s?(s.filesize||s.filesize_approx||((s.tbr||0)*125*video.duration)):0;
   const bytes=bytesOf(videoStream)+bytesOf(audioStream);
   const label=sound?ext.toUpperCase():qualityLabel(height).split(' · ')[0]+' · '+ext.toUpperCase();
-  return {request:{id:video.id,title:video.title,silent,video:videoStream?.format_id||null,
+  return {request:{id:video.id,title:video.title,silent,usedCookies:!!video.usedCookies,video:videoStream?.format_id||null,
     audio:audioStream?.format_id||null,quality:sound?'Audio':height?height+'p':'Best',language:pick==='und'?'':pick||'',ext,section},
     label,convert,bytes,fps:videoStream?.fps||0,codec:outputVideo+outputAudio};
 }

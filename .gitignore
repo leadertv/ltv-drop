@@ -1,5 +1,7 @@
 .build/
 .env*
+*cookies*.txt
+cookies.dpapi
 *.pem
 *.key
 node_modules/

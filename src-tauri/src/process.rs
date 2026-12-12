@@ -55,20 +55,32 @@ impl Job {
     }
 }
 
-pub fn clean_error(raw: &str) -> String {
+pub const LOGIN_REQUIRED: &str = "Площадка требует вход в аккаунт.";
+
+fn clean_error(raw: &str, private: bool) -> String {
     let l = raw.to_lowercase();
-    let msg = if [
+    let msg = if l.contains("http error 429")
+        || l.contains("rate limit")
+        || l.contains("too many requests")
+    {
+        "Площадка ограничила частоту запросов. Попробуй позже."
+    } else if l.contains("drm protected") || l.contains("drm-protected") {
+        "Видео защищено DRM. Этот формат защиты не поддерживается."
+    } else if [
         "not a bot",
         "sign in",
         "login required",
+        "login is required",
+        "you must be logged in",
+        "requires authentication",
+        "please login",
         "log in",
         "not logged in",
-        "empty media response",
     ]
     .iter()
     .any(|s| l.contains(s))
     {
-        "Площадка требует вход или подтверждение. Загрузка доступна только для открытых видео."
+        LOGIN_REQUIRED
     } else if l.contains("private video")
         || l.contains("members-only")
         || l.contains("private account")
@@ -102,6 +114,9 @@ pub fn clean_error(raw: &str) -> String {
     if !msg.is_empty() {
         return msg.into();
     }
+    if private || l.contains("cookie") {
+        return "Не удалось выполнить запрос. Проверь доступ к видео и свой cookies.txt.".into();
+    }
     let last = raw
         .lines()
         .rev()
@@ -131,6 +146,7 @@ pub fn run(
     if cancel.load(Ordering::Acquire) {
         return Err(STOP.into());
     }
+    let private = cmd.get_args().any(|arg| arg == "--cookies");
     let job = Job::new()?;
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -196,8 +212,36 @@ pub fn run(
             if code.success() {
                 return Ok(());
             }
-            return Err(clean_error(&raw));
+            return Err(clean_error(&raw, private));
         }
         thread::sleep(Duration::from_millis(70));
+    }
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+    #[test]
+    fn login_is_distinct_from_network_errors_and_opaque_secrets() {
+        for raw in [
+            "ERROR: Login required",
+            "Please sign in to confirm your age",
+            "You must be logged in",
+        ] {
+            assert_eq!(clean_error(raw, false), LOGIN_REQUIRED);
+        }
+        for raw in [
+            "HTTP Error 429: Too many requests. Sign in",
+            "HTTP Error 403: Forbidden",
+            "DRM protected. Sign in",
+            "Connection timed out",
+            "Empty media response",
+        ] {
+            assert_ne!(clean_error(raw, false), LOGIN_REQUIRED);
+        }
+        assert!(
+            !clean_error("ERROR: sensitive_fixture_data", true).contains("sensitive_fixture_data")
+        );
+        assert!(!clean_error("Cookie: HIDDEN_TEST", false).contains("HIDDEN_TEST"));
     }
 }

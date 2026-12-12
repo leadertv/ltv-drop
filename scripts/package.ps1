@@ -17,6 +17,9 @@ foreach($entry in 'resources','notices'){
     $dest=Join-Path $folder $entry
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     $source=if ($entry -eq 'resources'){Join-Path $root 'src-tauri/resources'} else {Join-Path $root 'notices'}
+    if(Get-ChildItem -LiteralPath $source -File | Where-Object { $_.Name -match 'cookies|\.dpapi$' }){
+        throw "Unexpected session data in $entry. Check the package contents."
+    }
     Get-ChildItem -LiteralPath $source -File | Copy-Item -Destination $dest -Force
 }
 Copy-Item -LiteralPath (Join-Path $root 'START.txt') -Destination $folder -Force

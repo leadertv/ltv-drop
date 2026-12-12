@@ -11,6 +11,15 @@ const formats=[
 ];
 const video={id:'6tosaJKnzHc',title:'Пример',author:'LeadER TV',duration:719,formats};
 const opts={mode:'edit',ext:'mp4',quality:1440,language:'',section:null};
+test('Для загрузки передаётся только отметка о входе при получении данных',()=>{
+  assert.equal(choose(video,opts).request.usedCookies,false);
+  const signedIn={...video,usedCookies:true,cookies:'TEST_ONLY'};
+  for(const profile of [opts,{...opts,ext:'m4a',mode:'audio'},{...opts,mode:'raw',ext:'mkv'}]){
+    const plan=choose(signedIn,profile);
+    assert.equal(plan.request.usedCookies,true);
+    assert.ok(!JSON.stringify(plan).includes('TEST_ONLY'));
+  }
+});
 test('Дедупликация, Shorts, ссылки с параметрами и проверка домена',()=>{
   const text='https://youtu.be/6tosaJKnzHc?t=23 https://youtube.com/watch?v=6tosaJKnzHc&list=demo\nwww.youtube.com/shorts/OjdDKrjGm_o https://youtube.com.other.com/watch?v=6tosaJKnzHc';
   assert.deepEqual(parse(text),{ids:['6tosaJKnzHc','OjdDKrjGm_o'],errors:1});

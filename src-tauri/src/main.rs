@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod cookies;
 mod engine;
 mod process;
+mod protected;
 mod source;
 mod update;
 use process::HIDDEN;
@@ -21,6 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct Jobs {
     stop: HashMap<u32, Arc<AtomicBool>>,
     updating: bool,
+    cookies: cookies::Settings,
 }
 #[derive(Default)]
 struct Shared {
@@ -49,6 +52,9 @@ fn config(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())?
         .join("folder.txt"))
 }
+fn authorization_path(app: &AppHandle) -> Result<PathBuf, tauri::Error> {
+    Ok(app.path().app_local_data_dir()?.join("cookies.dpapi"))
+}
 fn allowed(app: &AppHandle, dir: &Path) -> bool {
     app.state::<Shared>().folders.lock().unwrap().contains(dir)
 }
@@ -69,9 +75,63 @@ fn init(app: AppHandle) -> Result<Value, String> {
         .lock()
         .unwrap()
         .insert(path.clone());
+    let cookies = app.state::<Shared>().jobs.lock().unwrap().cookies.status();
     Ok(
-        json!({"folder":path,"version":app.package_info().version.to_string(),"portable":update::portable(),"error":tools(&app).err()}),
+        json!({"folder":path,"version":app.package_info().version.to_string(),"portable":update::portable(),"error":tools(&app).err(),"cookies":cookies}),
     )
+}
+
+#[derive(serde::Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum CookieAction {
+    Choose,
+    Enable,
+    Disable,
+    Remember,
+    Session,
+    Forget,
+}
+
+#[tauri::command]
+async fn cookie_settings(
+    app: AppHandle,
+    action: CookieAction,
+) -> Result<Option<cookies::Status>, String> {
+    use cookies::Change;
+    // The webview never supplies a path or receives cookie contents.
+    let change = match action {
+        CookieAction::Choose => {
+            let Some(selected) = rfd::AsyncFileDialog::new()
+                .set_title("Выбери свой cookies.txt в формате Netscape")
+                .add_filter("Cookies (Netscape)", &["txt"])
+                .pick_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            Change::Replace(
+                tauri::async_runtime::spawn_blocking(move || cookies::Jar::read(selected.path()))
+                    .await
+                    .map_err(|_| "Не удалось обработать файл.")??,
+            )
+        }
+        CookieAction::Enable => Change::Enable(true),
+        CookieAction::Disable => Change::Enable(false),
+        CookieAction::Remember => Change::Remember(true),
+        CookieAction::Session => Change::Remember(false),
+        CookieAction::Forget => Change::Forget,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = authorization_path(&app).map_err(|_| "Недоступна папка данных LTV Drop.")?;
+        let state = app.state::<Shared>();
+        let mut jobs = state.jobs.lock().unwrap();
+        if jobs.updating || !jobs.stop.is_empty() {
+            return Err("Дождись завершения текущей задачи.".into());
+        }
+        jobs.cookies.apply(&path, change).map(Some)
+    })
+    .await
+    .map_err(|_| "Не удалось изменить настройки авторизации.")?
 }
 #[tauri::command]
 async fn pick_folder(app: AppHandle, current: PathBuf) -> Result<Option<PathBuf>, String> {
@@ -148,25 +208,31 @@ fn cancel(state: State<Shared>, key: u32) {
 async fn task<T, F>(app: AppHandle, key: u32, work: F) -> Result<T, String>
 where
     T: Send + 'static,
-    F: FnOnce(PathBuf, Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
+    F: FnOnce(PathBuf, Arc<AtomicBool>, Option<Arc<cookies::Jar>>) -> Result<T, String>
+        + Send
+        + 'static,
 {
     let dir = tools(&app)?;
     let state = app.state::<Shared>();
     let flag = Arc::new(AtomicBool::new(false));
-    {
+    let jar = {
         let mut jobs = state.jobs.lock().unwrap();
         if jobs.updating || jobs.stop.contains_key(&key) {
             return Err("Дождись завершения текущей задачи.".into());
         }
         jobs.stop.insert(key, flag.clone());
-    }
-    let result = tauri::async_runtime::spawn_blocking(move || work(dir, flag)).await;
+        jobs.cookies.active()
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || work(dir, flag, jar)).await;
     state.jobs.lock().unwrap().stop.remove(&key);
     result.map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn inspect(app: AppHandle, key: u32, id: String) -> Result<Value, String> {
-    task(app, key, move |dir, flag| engine::inspect(&dir, &id, &flag)).await
+    task(app, key, move |dir, flag, jar| {
+        engine::inspect(&dir, &id, &flag, jar.as_deref())
+    })
+    .await
 }
 #[tauri::command]
 async fn download(
@@ -178,8 +244,8 @@ async fn download(
     if !allowed(&app, &folder) {
         return Err("Выбери папку для сохранения.".into());
     }
-    task(app.clone(), key, move |dir, flag| {
-        engine::download(&dir, &folder, &request, &flag, |p| {
+    task(app.clone(), key, move |dir, flag, jar| {
+        engine::download(&dir, &folder, &request, &flag, jar.as_deref(), |p| {
             let _ = app.emit("drop-progress", json!({"key":key,"progress":p}));
         })
     })
@@ -251,8 +317,14 @@ async fn install_release(app: AppHandle, version: String) -> Result<(), String> 
 fn main() {
     tauri::Builder::default()
         .manage(Shared::default())
+        .setup(|app| {
+            let path = authorization_path(app.handle())?;
+            app.state::<Shared>().jobs.lock().unwrap().cookies = cookies::Settings::restore(&path);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             init,
+            cookie_settings,
             pick_folder,
             reveal,
             external,

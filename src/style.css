@@ -153,6 +153,23 @@ dialog h2:before{display:none}
 dialog p{margin:0 0 20px;color:var(--muted)}
 dialog .close{position:absolute;top:12px;right:12px}
 dialog .plain{margin-top:19px;font-size:14px}
+dialog .back-link{margin-bottom:13px;font-size:14px;gap:6px}
+.cookie-intro{font-size:14px;line-height:1.55;margin-bottom:15px}
+.cookie-file{display:flex;align-items:center;gap:12px;padding:13px 15px;border:1px solid var(--border);border-radius:11px;background:var(--field)}
+.cookie-file>svg{color:var(--accent);flex-shrink:0}
+.cookie-file>div{flex:1}
+.cookie-file strong,.cookie-file small{display:block;line-height:1.5}
+.cookie-file strong{font-size:15px}
+.cookie-sites{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.cookie-sites span{border-radius:5px;padding:3px 6px;font-size:12px;font-weight:600;background:var(--surface2);color:var(--text)}
+.cookie-privacy{display:flex;align-items:flex-start;gap:9px;line-height:1.5;margin:15px 0 8px}
+.cookie-privacy svg{flex-shrink:0;color:var(--muted);margin-top:2px}
+.cookie-choose,.cookie-actions{margin-top:15px}
+.cookie-actions{justify-content:space-between}
+.setting small.cookie-on,footer .cookie-indicator{color:var(--green)}
+.setting small.cookie-alert{color:var(--warn)}
+.cookie-file .soft{padding:0 10px;gap:6px}
+dialog:has(.cookie-intro){max-height:calc(100vh - 26px);overflow-y:auto}
 .bank{padding:14px;border:1px solid var(--control-border);border-radius:10px;background:var(--field);margin-top:12px}
 .bank strong{display:block;font-size:18px;font-weight:580;user-select:all;white-space:nowrap}
 .theme-list{margin-bottom:14px}

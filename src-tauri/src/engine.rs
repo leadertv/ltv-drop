@@ -1,3 +1,4 @@
+use crate::cookies::{with_login, Jar};
 use crate::process::{command, run, STOP};
 use crate::source::{resolved, source, Source};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,8 @@ pub struct Request {
     pub audio: Option<String>,
     #[serde(default)]
     pub silent: bool,
+    #[serde(default)]
+    pub used_cookies: bool,
     pub ext: String,
     pub quality: String,
     pub language: String,
@@ -50,7 +53,7 @@ fn valid_format(id: &str) -> bool {
                 | "allaudio"
         )
 }
-fn downloader(tools: &Path, site: &Source) -> Command {
+fn downloader(tools: &Path, site: &Source, cookies: Option<&Path>) -> Command {
     let mut c = command(tools, "yt-dlp.exe");
     c.args([
         "--ignore-config",
@@ -80,17 +83,31 @@ fn downloader(tools: &Path, site: &Source) -> Command {
         "--ffmpeg-location",
     ])
     .arg(tools);
+    if let Some(path) = cookies {
+        c.args(["--no-cache-dir", "--cookies"]).arg(path);
+    }
     c
 }
-pub fn inspect(tools: &Path, id: &str, stop: &AtomicBool) -> Result<Value, String> {
+pub fn inspect(
+    tools: &Path,
+    id: &str,
+    stop: &AtomicBool,
+    jar: Option<&Jar>,
+) -> Result<Value, String> {
     let site = source(id)?;
-    let mut cmd = downloader(tools, &site);
-    cmd.args(["--dump-single-json", "--", &site.url]);
-    let mut data = String::new();
-    run(cmd, stop, 120, |line| data.push_str(line)).map_err(|e| format!("{} · {e}", site.site))?;
+    let (data, used) = with_login(site.site, jar, false, |path| {
+        let mut cmd = downloader(tools, &site, path);
+        cmd.args(["--dump-single-json", "--", &site.url]);
+        let mut data = zeroize::Zeroizing::new(String::new());
+        run(cmd, stop, 120, |line| data.push_str(line))?;
+        Ok(data)
+    })
+    .map_err(|e| format!("{} · {e}", site.site))?;
     let info: Value = serde_json::from_str(&data)
         .map_err(|_| format!("Не удалось прочитать ответ {}.", site.site))?;
-    metadata(&site, id, &info)
+    let mut result = metadata(&site, id, &info)?;
+    result["usedCookies"] = json!(used);
+    Ok(result)
 }
 
 fn metadata(site: &Source, id: &str, info: &Value) -> Result<Value, String> {
@@ -356,6 +373,7 @@ pub fn download(
     dir: &Path,
     req: &Request,
     stop: &AtomicBool,
+    jar: Option<&Jar>,
     mut notify: impl FnMut(Progress),
 ) -> Result<Value, String> {
     let format = validate(req)?;
@@ -365,8 +383,42 @@ pub fn download(
         .tempdir_in(dir)
         .map_err(|e| format!("Ошибка записи в папку. {e}"))?;
     let site = source(&req.id)?;
-    let mut cmd = downloader(tools, &site);
-    cmd.current_dir(work.path());
+    let (source, _) = with_login(site.site, jar, req.used_cookies, |path| {
+        let mut cmd = downloader(tools, &site, path);
+        cmd.current_dir(work.path());
+        notify(Progress {
+            phase: if path.is_some() {
+                "Вход с cookies"
+            } else {
+                "Подключение"
+            },
+            percent: 0.,
+            speed: "",
+        });
+        fetch_source(cmd, &site.url, &format, req, stop, &mut notify)
+    })
+    .map_err(|e| format!("{} · {e}", site.site))?;
+    if !source.is_file()
+        || source.parent().and_then(|p| p.canonicalize().ok()) != work.path().canonicalize().ok()
+    {
+        return Err("Загрузчик не вернул готовый файл.".into());
+    }
+    let file = work.path().join(format!("ready.{}", req.ext));
+    convert(tools, &source, &file, req, stop, &mut notify)?;
+    if stop.load(Ordering::Acquire) {
+        return Err(STOP.into());
+    }
+    save(dir, req, &file, &site)
+}
+
+fn fetch_source(
+    mut cmd: Command,
+    url: &str,
+    format: &str,
+    req: &Request,
+    stop: &AtomicBool,
+    notify: &mut impl FnMut(Progress),
+) -> Result<PathBuf, String> {
     cmd.args([
         "--no-simulate",
         "--progress",
@@ -378,20 +430,15 @@ pub fn download(
         "--print",
         "after_move:FILE|%(filepath)s",
         "-f",
-        &format,
+        format,
         "--merge-output-format",
         "mkv",
         "-o",
         "input.%(ext)s",
         "--",
-        &site.url,
+        url,
     ]);
     let mut source = PathBuf::new();
-    notify(Progress {
-        phase: "Подключение",
-        percent: 0.,
-        speed: "",
-    });
     run(cmd, stop, 86400, |s| {
         if let Some(p) = s.strip_prefix("FILE|") {
             source = PathBuf::from(p)
@@ -424,18 +471,11 @@ pub fn download(
                 speed: if *speed == "NA" { "" } else { speed.trim() },
             });
         }
-    })
-    .map_err(|e| format!("{} · {e}", site.site))?;
-    if !source.is_file()
-        || source.parent().and_then(|p| p.canonicalize().ok()) != work.path().canonicalize().ok()
-    {
-        return Err("Загрузчик не вернул готовый файл.".into());
-    }
-    let file = work.path().join(format!("ready.{}", req.ext));
-    convert(tools, &source, &file, req, stop, &mut notify)?;
-    if stop.load(Ordering::Acquire) {
-        return Err(STOP.into());
-    }
+    })?;
+    Ok(source)
+}
+
+fn save(dir: &Path, req: &Request, file: &Path, site: &Source) -> Result<Value, String> {
     let section = req
         .section
         .map(|[a, b]| format!(" {a}-{b}s"))
@@ -449,7 +489,7 @@ pub fn download(
         name(&req.language, 12),
         section
     );
-    let size = fs::metadata(&file).map_err(|e| e.to_string())?.len();
+    let size = fs::metadata(file).map_err(|e| e.to_string())?.len();
     // Atomically claim a new name. Never replace an existing user's file.
     for i in 0..10000 {
         let suffix = if i == 0 {
@@ -458,7 +498,7 @@ pub fn download(
             format!(" ({i})")
         };
         let dest = dir.join(format!("{}{suffix}.{}", stem.trim(), req.ext));
-        match fs::hard_link(&file, &dest) {
+        match fs::hard_link(file, &dest) {
             Ok(()) => (),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => {
@@ -472,7 +512,7 @@ pub fn download(
                     Err(e) => return Err(e.to_string()),
                 };
                 if let Err(e) =
-                    fs::File::open(&file).and_then(|mut f| std::io::copy(&mut f, &mut out))
+                    fs::File::open(file).and_then(|mut f| std::io::copy(&mut f, &mut out))
                 {
                     drop(out);
                     let _ = fs::remove_file(&dest);
@@ -514,11 +554,49 @@ mod tests {
             video: Some("160".into()),
             audio: Some("140-1".into()),
             silent: false,
+            used_cookies: false,
             ext: "mp4".into(),
             quality: "144p".into(),
             language: "ru".into(),
             section: Some([10, 14]),
         }
+    }
+    #[test]
+    fn offline_cookie_round_trip_with_yt_dlp() {
+        // Feed the real executable a local info file. Simulation never fetches the media.
+        let t = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cookies.txt");
+        let sample="# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLTV_TEST_ONLY\tfictional\n";
+        fs::write(&path, sample).unwrap();
+        let jar = Jar::read(&path).unwrap();
+        let info = temp.path().join("sample.info.json");
+        fs::write(&info,serde_json::to_vec(&json!({
+            "id":"offline","title":"Sample","extractor":"test","extractor_key":"Test",
+            "webpage_url":"https://www.youtube.com/","url":"https://www.youtube.com/never-requested.mp4",
+            "ext":"mp4","format_id":"1","protocol":"https","vcodec":"h264","acodec":"aac"
+        })).unwrap()).unwrap();
+        let site = source("6tosaJKnzHc").unwrap();
+        let mut copy = PathBuf::new();
+        let mut output = String::new();
+        with_login(site.site, Some(&jar), true, |file| {
+            copy = file.unwrap().to_owned();
+            let mut cmd = downloader(&t, &site, file);
+            cmd.current_dir(temp.path())
+                .args(["--simulate", "--print", "id", "--load-info-json"])
+                .arg(&info);
+            assert!(!cmd
+                .get_args()
+                .any(|arg| arg == path || arg.to_string_lossy().contains("fictional")));
+            run(cmd, &AtomicBool::new(false), 30, |s| output.push_str(s))?;
+            let after = fs::read_to_string(&copy).unwrap();
+            assert!(after.contains("LTV_TEST_ONLY") && after.contains("yt-dlp"));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(output, "offline");
+        assert!(!copy.exists());
+        assert_eq!(fs::read_to_string(path).unwrap(), sample);
     }
     #[test]
     fn check_requests() {
@@ -589,7 +667,7 @@ mod tests {
         let t = root.join("resources");
         let out = tempfile::tempdir().unwrap();
         let stop = AtomicBool::new(false);
-        let meta = inspect(&t, id, &stop).unwrap();
+        let meta = inspect(&t, id, &stop, None).unwrap();
         let mut select = Command::new("node")
             .current_dir(root.parent().unwrap())
             .args([
@@ -621,7 +699,7 @@ mod tests {
         );
         assert_eq!(req.silent, silent);
         let mut part = String::new();
-        let saved = download(&t, out.path(), &req, &stop, |p| {
+        let saved = download(&t, out.path(), &req, &stop, None, |p| {
             if p.phase.starts_with("Часть ") {
                 part = p.phase.into()
             }
@@ -760,7 +838,7 @@ mod tests {
         let out = tempfile::tempdir().unwrap();
         let stop = AtomicBool::new(false);
         let mut r = sample();
-        let meta = inspect(&t, &r.id, &stop).unwrap();
+        let meta = inspect(&t, &r.id, &stop, None).unwrap();
         assert!(meta["formats"].as_array().unwrap().len() > 1);
         let formats = meta["formats"].as_array().unwrap();
         r.audio = Some(
@@ -777,7 +855,7 @@ mod tests {
                 .to_string(),
         );
         r.title = meta["title"].as_str().unwrap().to_string();
-        let file = download(&t, out.path(), &r, &stop, |p| {
+        let file = download(&t, out.path(), &r, &stop, None, |p| {
             println!("{} {}", p.phase, p.percent)
         })
         .unwrap();
