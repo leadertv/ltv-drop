@@ -1,0 +1,35 @@
+LTV Drop 0.1.0 • LeadER TV
+https://leadertv.ru/
+
+The application starts independent command-line programs. These programs
+are unmodified upstream builds. Each keeps its own license.
+
+yt-dlp.exe, Windows x64, initially 2026.12.06
+https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06
+https://github.com/yt-dlp/yt-dlp/tree/2026.12.06
+https://github.com/yt-dlp/yt-dlp#licensing
+The upstream source is Unlicense. The bundled Windows executable includes
+GPLv3+ components. See GPL-3.0.txt. The optional update replaces only this
+tool. To obtain the corresponding version see the tag for the installed
+version displayed under Settings.
+https://github.com/yt-dlp/ejs
+
+FFmpeg and FFprobe, Windows x64, GPL shared
+https://github.com/yt-dlp/FFmpeg-Builds
+https://github.com/FFmpeg/FFmpeg/tree/dbae3e20a8
+https://ffmpeg.org/
+See GPL-3.0.txt. This build includes libx264. Run ffmpeg.exe -version for
+the installed revision and compilation flags.
+https://code.videolan.org/videolan/x264
+
+Deno 2.9.9
+https://github.com/denoland/deno/tree/v2.9.9
+See Deno.txt.
+
+UI, platform and fonts
+https://v2.tauri.app/ • https://github.com/tauri-apps/tauri
+https://svelte.dev/ • https://github.com/sveltejs/svelte
+https://lucide.dev/ • https://github.com/lucide-icons/lucide
+https://github.com/googlefonts/Exo-2.0
+See Tauri.txt, Svelte.txt, Lucide.txt and Exo2-OFL.txt.
+Microsoft Edge WebView2 Runtime is a system component.

@@ -1,0 +1,347 @@
+<script lang="ts">
+  import {onMount,tick} from 'svelte';
+  import {invoke,isTauri} from '@tauri-apps/api/core';
+  import {listen} from '@tauri-apps/api/event';
+  import {getCurrentWindow} from '@tauri-apps/api/window';
+  import {ArrowUpRight,ArrowDownToLine,Heart,Settings,ClipboardPaste,Link2,History,Folder,FolderOpen,FolderCog,ChevronDown,Check,Clapperboard,Layers,Music2,Scissors,X,Copy,RefreshCw,LoaderCircle,TriangleAlert,ListVideo,Trash2,ArrowRight,Clock3,Globe,Pause,Play,Square,Search,Download,Languages,RotateCcw} from '@lucide/svelte';
+  import {parse,choose,languages,languageName,formats,resolutions,qualityLabel,seconds,size,time} from './media';
+  import type {Options,Mode,Plan,Video} from './media';
+
+  type Saved={id:string;title:string;label:string;path:string;bytes:number;date:number};
+  type Progress={phase:string;percent:number;speed:string};
+  type Job={key:number;id:string;title:string;folder:string;options:Options;video?:Video;plan?:Plan;
+    state:'wait'|'active'|'done'|'failed'|'cancelled';error?:string;progress?:Progress;saved?:Saved;stop?:boolean};
+  type Dialog='support'|'settings'|'clear'|'exit';
+  const profiles=[{name:'Для монтажа',id:'edit' as const,icon:Clapperboard},{name:'Как есть',id:'raw' as const,icon:Layers},{name:'Только звук',id:'audio' as const,icon:Music2}];
+  const card=(import.meta.env.VITE_DONATION_CARD||'').replace(/\D/g,'');
+  const native=isTauri();
+  function stored<T>(key:string,initial:T):T{
+    try{return JSON.parse(localStorage.getItem('ltv.'+key)||'null')??initial}catch{return initial}
+  }
+  function store(key:string,value:unknown){try{localStorage.setItem('ltv.'+key,JSON.stringify(value))}catch{}}
+  let mode:Mode=stored('mode','edit'), ext=stored<string>('format','mp4'),quality=stored<number>('quality',1440);
+  if(!Object.hasOwn(formats,mode))mode='edit';
+  if(!formats[mode].includes(ext))ext=formats[mode][0];
+  let language='',clip=false,start='00:00',end='00:30';
+  let folder='',version='0.1.0',engine='',engineNote='',updating=false,setupError='';
+  let page:'downloads'|'history'='downloads',dialog:HTMLDialogElement,modal:Dialog='settings',copied=false;
+  let input='',field:HTMLInputElement,preview:Video|undefined,error='',lookup=0,serial=0;
+  let timer:ReturnType<typeof setTimeout>,toastTimer:ReturnType<typeof setTimeout>,toast='';
+  let jobs:Job[]=[],busy=false,paused=false,history:Saved[]=stored('history',[]),query='';
+  let keep=stored('keep',true),plan:Plan|undefined;
+  const thumb=(id:string)=>'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
+  function message(s:unknown){toast=String(s);clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast='',4300)}
+  function show(next:Dialog){modal=next;copied=false;if(!dialog.open)dialog.showModal();if(next==='settings'&&!engine&&!updating)checkVersion(false)}
+  function open(target:string){invoke('external',{target}).catch(message)}
+  function reveal(path:string,select=false){invoke('reveal',{path,select}).catch(message)}
+  async function pick(){try{folder=(await invoke<string|null>('pick_folder',{current:folder}))||folder}catch(e){message(e)}}
+  async function checkVersion(update:boolean){
+    updating=true;engineNote='';
+    try{
+      const old=engine;engine=await invoke<string>('engine_version',{update});
+      if(update)engineNote=engine===old?'Установлена последняя версия.':'Загрузчик обновлён.';
+    }catch(e){engineNote=String(e)}finally{updating=false}
+  }
+  async function copyCard(){
+    try{await navigator.clipboard.writeText(card);copied=true}catch{copied=false;message('Выдели номер и нажми Ctrl+C.')}
+  }
+  function profile(next:Mode){
+    mode=next;ext=formats[mode][0];if(mode==='raw')clip=false;
+  }
+  $: store('mode',mode);
+  $: store('format',ext);
+  $: store('quality',quality);
+  $: store('keep',keep);
+  $: entries=parse(input);
+  $: multi=entries.ids.length>1;
+  $: qs=preview&&!multi?resolutions(preview,ext):[4320,2160,1440,1080,720,480,360];
+  $: actualQuality=quality===0?0:qs.find(n=>n<=quality)??qs.at(-1)??0;
+  $: langs=preview&&!multi?languages(preview):[];
+  $: selectedLanguage=langs.includes(language)?language:langs[0]||'';
+  $: segmentError=clip&&(!(seconds(start)>=0&&seconds(end)>seconds(start))||!!preview&&seconds(end)>preview.duration);
+  $: options={mode,ext,quality:actualQuality,language:selectedLanguage,section:clip?[seconds(start),seconds(end)]:null} as Options;
+  let planError='';
+  $: {
+    plan=undefined;planError='';
+    if(preview)try{plan=choose(preview,options)}catch(e){planError=(e as Error).message}
+  }
+  $: ready=!!folder&&!setupError&&!entries.errors&&!!entries.ids.length&&!lookup&&!error&&!segmentError&&!updating&&(multi||!!plan);
+  $: completed=jobs.filter(j=>['done','cancelled'].includes(j.state)).length;
+  $: pending=jobs.filter(j=>['active','wait'].includes(j.state)).length;
+  $: found=history.filter(h=>(h.title+' '+h.label).toLowerCase().includes(query.trim().toLowerCase()));
+  function cancelLookup(){
+    clearTimeout(timer);
+    if(lookup)invoke('cancel',{key:lookup}).catch(()=>{});
+    lookup=0;
+  }
+  function change(text:string,delay=330){
+    cancelLookup();input=text;preview=undefined;error='';language='';
+    const {ids,errors}=parse(input);
+    if(ids.length>1||!input.trim())clip=false;
+    if(!input.trim())return;
+    if(errors||!ids.length){error='Нужны ссылки на отдельные ролики, Shorts или записи эфиров YouTube.';return}
+    if(ids.length>1)return;
+    const key=++serial;lookup=key;
+    timer=setTimeout(async()=>{
+      try{
+        const data=await invoke<Video>('inspect',{id:ids[0],key});
+        if(lookup===key){preview=data;start='00:00';end=time(Math.min(30,data.duration))}
+      }catch(e){if(lookup===key)error=String(e)}
+      finally{if(lookup===key)lookup=0}
+    },delay);
+  }
+  async function paste(){
+    try{
+      const text=await invoke<string>('paste_links');
+      if(!parse(text).ids.length){message('Скопируй ссылку на YouTube и попробуй снова.');return}
+      change(text.trim().split(/\s+/).join(' '),0)
+    }catch(e){message(e)}
+  }
+  function fromClipboard(e:ClipboardEvent){
+    const text=e.clipboardData?.getData('text/plain')?.trim()||'';
+    if(parse(text).ids.length){e.preventDefault();change(text.split(/\s+/).join(' '),0)}
+  }
+  function refresh(){jobs=[...jobs]}
+  function add(){
+    if(!ready)return;
+    let count=0;
+    for(const id of entries.ids){
+      if(jobs.some(j=>j.id===id&&j.folder===folder&&['active','wait'].includes(j.state)&&JSON.stringify(j.options)===JSON.stringify(options)))continue;
+      jobs.push({key:++serial,id,title:preview?.title||'youtu.be/'+id,folder,options:{...options},video:preview,state:'wait'});count++;
+    }
+    if(!count){message('Уже есть в очереди.');return}
+    refresh();change('');pump();
+    tick().then(()=>document.getElementById('queue')?.scrollIntoView({block:'nearest',behavior:'smooth'}));
+  }
+  async function pump(){
+    if(busy||paused)return;
+    const j=jobs.find(j=>j.state==='wait');if(!j)return;
+    busy=true;j.state='active';j.progress={phase:'Получение данных',percent:0,speed:''};refresh();
+    try{
+      const v=j.video||await invoke<Video>('inspect',{key:j.key,id:j.id});
+      if(j.stop)throw Error('Отменено');
+      j.title=v.title;j.plan=choose(v,j.options);refresh();
+      const f=await invoke<{path:string;bytes:number}>('download',{key:j.key,folder:j.folder,request:j.plan.request});
+      const detail=j.options.section?' · '+j.options.section.map(time).join('–'):'';
+      const row={...f,id:j.id,title:j.title,label:j.plan.label+detail,date:Date.now()};
+      j.state='done';j.saved=row;
+      if(keep){history=[row,...history].slice(0,500);store('history',history)}
+    }catch(e){j.state=j.stop?'cancelled':'failed';j.error=String(e).replace(/^Error: /,'')}
+    finally{busy=false;j.video=undefined;refresh();pump()}
+  }
+  function stop(j:Job){
+    j.stop=true;
+    if(j.state==='active')invoke('cancel',{key:j.key}).catch(message);else j.state='cancelled';
+    refresh();
+  }
+  function retry(j:Job){j.stop=false;j.key=++serial;j.error='';j.state='wait';j.progress=undefined;j.plan=undefined;refresh();pump()}
+  async function exit(){
+    const active=jobs.find(j=>j.state==='active');paused=true;
+    if(active)stop(active);
+    for(let i=0;i<60&&busy;i++)await new Promise(r=>setTimeout(r,60));
+    await getCurrentWindow().destroy()
+  }
+  onMount(()=>{
+    if(!native){folder='Загрузки\\LTV Drop';return}
+    invoke<{folder:string;version:string;error?:string}>('init').then(s=>{folder=s.folder;version=s.version;setupError=s.error||''}).catch(e=>setupError=String(e));
+    const off=listen<{key:number;progress:Progress}>('drop-progress',e=>{
+      const job=jobs.find(j=>j.key===e.payload.key);
+      if(job){job.progress=e.payload.progress;refresh()}
+    });
+    const close=getCurrentWindow().onCloseRequested(event=>{
+      if(pending||updating){event.preventDefault();if(updating)message('Дождись завершения обновления.');else show('exit')}
+    });
+    return ()=>{off.then(f=>f());close.then(f=>f());cancelLookup()}
+  });
+</script>
+
+<svelte:window on:keydown={e=>{if(e.ctrlKey&&e.key.toLowerCase()==='v'&&!dialog.open&&page==='downloads'&&!(e.target instanceof HTMLInputElement)){e.preventDefault();paste()}}}/>
+<header>
+  <div class="wrap head">
+    <button class="brand" aria-label="LTV Drop, главная" on:click={()=>page='downloads'}><img src="/mark.svg" alt=""><span>LeadER <em>TV</em></span></button>
+    <nav>
+      <button class:current={page==='downloads'} on:click={()=>page='downloads'}>Загрузки {#if pending}<small>{pending}</small>{/if}</button>
+      <button class:current={page==='history'} on:click={()=>page='history'}>История</button>
+    </nav>
+    <div class="spacer"></div>
+    <button class="site" on:click={()=>open('site')} title="Наш сайт · https://leadertv.ru">Наш сайт <ArrowUpRight size={16}/></button>
+    <button class="soft support" on:click={()=>show('support')}><Heart size={17}/> Поддержать</button>
+    <button class="icon" aria-label="Настройки" title="Настройки" on:click={()=>show('settings')}><Settings size={20}/></button>
+  </div>
+</header>
+<main class="wrap">
+  {#if page==='downloads'}
+    <div class="titlebar">
+      <div>
+        <div class="eyebrow">LTV DROP</div>
+        <h1>Скачать с <em>YouTube</em></h1>
+      </div>
+      <div class="location">
+        <button class="where" title={'Открыть папку · '+folder} on:click={()=>reveal(folder)}><Folder size={17}/><span dir="rtl">{folder}</span></button>
+        <button class="icon" title="Изменить папку" aria-label="Изменить папку" on:click={pick}><FolderCog size={17}/></button>
+      </div>
+    </div>
+    {#if setupError}<div class="error" role="alert">{setupError}</div>{/if}
+    <div class="linkbox">
+      <Link2 size={21}/>
+      <input bind:this={field} value={input} on:input={e=>change(e.currentTarget.value)} on:paste={fromClipboard} on:keydown={e=>{if(e.key==='Enter'){if(ready)add();else if(error)change(input,0)}}} placeholder="Ссылка на видео или несколько ссылок через пробел" aria-label="Ссылки на YouTube" autocomplete="off" spellcheck="false">
+      {#if input}
+        <button class="icon" aria-label="Очистить" on:click={()=>{change('');field.focus()}}><X size={18}/></button>
+      {/if}
+      <button class="soft paste" on:click={paste}><ClipboardPaste size={16}/>Вставить <kbd>Ctrl V</kbd></button>
+    </div>
+    {#if error}<div class="error" role="alert"><TriangleAlert size={18}/><span>{error}</span><button on:click={()=>change(input,0)}>Повторить</button></div>{/if}
+    <div class="panel">
+      <div class="art" class:empty={!preview}>
+        {#if preview}
+          <img class="thumb" src={thumb(preview.id)} alt="" referrerpolicy="no-referrer">
+          <div class="shade"></div>
+          <div class="duration">{time(preview.duration)}</div>
+          <div class="caption"><strong>{preview.title}</strong><span>{preview.author}</span></div>
+        {:else if lookup||multi}
+          <div class="shade"></div>
+          <div class="center">
+            {#if lookup}<LoaderCircle class="spin" size={30}/>Получаю данные ролика…{:else}<ListVideo size={34}/>В подборке видео — {entries.ids.length}<small>Качество до выбранного разрешения</small>{/if}
+          </div>
+        {:else}
+          <div class="picture-label"><span></span> LTV DROP</div>
+          <div class="caption intro"><strong>Видео появится здесь</strong><span>Вставь ссылку, чтобы увидеть доступное качество</span></div>
+        {/if}
+      </div>
+      <div class="controls">
+        <div class="switch" role="group" aria-label="Профиль">
+          {#each profiles as p}
+            <button aria-pressed={mode===p.id} on:click={()=>profile(p.id)}><svelte:component this={p.icon} size={16}/>{p.name}</button>
+          {/each}
+        </div>
+        <div class="choices">
+          {#if mode!=='audio'}
+            <label>{multi?'Качество до':'Качество'}
+              <span class="select"><select value={actualQuality} on:change={e=>quality=Number(e.currentTarget.value)}>
+                <option value={0}>Лучшее</option>
+                {#each qs as q}<option value={q}>{qualityLabel(q)}</option>{/each}
+              </select><ChevronDown size={16}/></span>
+            </label>
+          {:else}
+            <label>Звуковая дорожка
+              <span class="select"><select value={selectedLanguage} on:change={e=>language=e.currentTarget.value} disabled={langs.length<2}>
+                {#if !langs.length}<option value="">Оригинал</option>{/if}
+                {#each langs as lang}<option value={lang}>{languageName(lang)}</option>{/each}
+              </select><ChevronDown size={16}/></span>
+            </label>
+          {/if}
+          <label>Формат
+            <span class="select"><select bind:value={ext}>{#each formats[mode] as format}<option value={format}>{format.toUpperCase()}</option>{/each}</select><ChevronDown size={16}/></span>
+          </label>
+        </div>
+        <div class="hint" class:warn={planError||plan?.convert}>
+          {#if planError}<TriangleAlert size={15}/>{planError}
+          {:else if plan}{#if plan.convert}<Clock3 size={15}/>{:else}<Check size={16}/>{/if}{plan.codec}{plan.fps?' · '+Math.round(plan.fps)+' кадр/с':''} · {plan.convert?'Перекодирование':'Без перекодирования'}
+          {:else if mode==='edit'}<Clapperboard size={16}/>H.264 + AAC · Для видеоредактора
+          {:else if mode==='raw'}<Layers size={16}/>Исходные дорожки без перекодирования
+          {:else}<Music2 size={16}/>{ext==='wav'?'PCM · 48 кГц · 16 бит':'Лучший доступный звук'}{/if}
+        </div>
+        {#if langs.length>1&&mode!=='audio'}
+          <label class="lang"><Languages size={16}/>Звук <select value={selectedLanguage} on:change={e=>language=e.currentTarget.value}>{#each langs as lang}<option value={lang}>{languageName(lang)}</option>{/each}</select></label>
+        {/if}
+        {#if !multi&&mode!=='raw'}
+          <div class="cut">
+            <label class="toggle"><input type="checkbox" bind:checked={clip}><span></span><Scissors size={15}/>Только фрагмент</label>
+            {#if clip}
+            <div class="range"><input aria-label="Начало" bind:value={start} maxlength="9">–<input aria-label="Конец" bind:value={end} maxlength="9"></div>
+            {/if}
+          </div>
+          {#if clip}<small class:warn={segmentError}>{segmentError?'Проверь время начала и конца фрагмента.':'Сначала скачается весь ролик, затем сохранится отрезок.'}</small>{/if}
+        {/if}
+        <button class="primary" disabled={!ready} on:click={add}>
+          <ArrowDownToLine size={19}/>{multi?'Скачать все ('+entries.ids.length+')':clip?'Скачать фрагмент':'Скачать'}{#if plan?.bytes}<span>· {plan.convert?'загрузка ':''}≈ {size(plan.bytes)}</span>{/if}
+        </button>
+      </div>
+    </div>
+    <section id="queue">
+      <div class="section-title"><h2>Очередь <small>{jobs.length}</small></h2>
+        <div class="spacer"></div>
+        {#if pending||paused}<button on:click={()=>{paused=!paused;pump()}} title="Текущая загрузка завершится">{#if paused}<Play size={15}/> Продолжить{:else}<Pause size={15}/> Пауза очереди{/if}</button>{/if}
+        {#if completed}<button on:click={()=>jobs=jobs.filter(j=>!['done','cancelled'].includes(j.state))}>Убрать завершённые</button>{/if}
+      </div>
+      {#if jobs.length}
+      <div class="list">
+        {#each jobs as j (j.key)}
+          <div class="item">
+            <img src={thumb(j.id)} alt="" referrerpolicy="no-referrer">
+            <div class="info"><strong>{j.title}</strong><small>{j.plan?.label||j.options.ext.toUpperCase()} {#if j.saved} · {size(j.saved.bytes)}{/if}</small>
+              {#if j.state==='failed'}<small class="warn">{j.error}</small>{/if}
+            </div>
+            {#if j.state==='active'&&j.progress}
+             <div class="status"><div><span>{j.stop?'Остановка…':j.progress.phase}</span><b>{j.progress.percent.toFixed()}%</b></div>
+              <progress max="100" value={j.progress.percent}></progress>
+              {#if j.progress.speed}<small>{j.progress.speed.replace('MiB/s','МБ/с').replace('KiB/s','КБ/с')}</small>{/if}
+             </div>
+            {:else if j.saved}<span class="success"><Check size={16}/>Готово</span>
+            {:else if j.state==='wait'}<small>Ожидает</small>
+            {:else if j.state==='cancelled'}<small>Отменено</small>{/if}
+            <div class="tools">
+              {#if j.saved}<button class="icon" aria-label="Показать файл" title="Показать файл" on:click={()=>reveal(j.saved!.path,true)}><FolderOpen size={18}/></button>
+              {:else if ['failed','cancelled'].includes(j.state)}<button class="icon" aria-label="Повторить" title="Повторить" on:click={()=>retry(j)}><RotateCcw size={17}/></button>{/if}
+              {#if j.state==='active'||j.state==='wait'}
+                <button class="icon" title="Отменить" aria-label="Отменить" on:click={()=>stop(j)}><Square size={15}/></button>
+              {:else}
+                <button class="icon" title="Убрать из списка" aria-label="Убрать из списка" on:click={()=>jobs=jobs.filter(i=>i!==j)}><X size={17}/></button>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+      {:else}
+        <div class="quiet"><ListVideo size={26}/><div><strong>Очередь пуста</strong><small>Добавь несколько ссылок, чтобы скачать видео по порядку.</small></div></div>
+      {/if}
+    </section>
+  {:else}
+    <div class="titlebar"><div><div class="eyebrow">LTV DROP</div><h1>История загрузок</h1></div>
+      {#if history.length}<button class="soft" on:click={()=>show('clear')}><Trash2 size={16}/>Очистить историю</button>{/if}
+    </div>
+    {#if history.length}<div class="linkbox"><Search size={18}/><input placeholder="Поиск по названию или формату" aria-label="Поиск" bind:value={query}></div>{/if}
+    {#if found.length}
+      <div class="list">
+      {#each found as row}
+        <div class="item">
+          <img src={thumb(row.id)} alt="" referrerpolicy="no-referrer">
+          <div class="info"><strong>{row.title}</strong><small>{row.label} · {size(row.bytes)} · {new Date(row.date).toLocaleDateString('ru-RU')}</small></div>
+          <button class="icon" title="Загрузить ещё раз" aria-label="Загрузить ещё раз" on:click={()=>{page='downloads';change('https://youtu.be/'+row.id,0)}}><Download size={18}/></button>
+          <button class="icon" title={row.path} aria-label="Показать файл" on:click={()=>reveal(row.path,true)}><FolderOpen size={18}/></button>
+        </div>
+      {/each}
+      </div>
+    {:else}<div class="quiet"><History size={25}/>{query?'Ничего не найдено':'Здесь будут завершённые загрузки'}</div>{/if}
+  {/if}
+</main>
+<footer class="wrap"><span>LTV Drop v{version}</span><button title="Открыть сайт" on:click={()=>open('site')}><Globe size={14}/>leadertv.ru</button></footer>
+{#if toast}<div class="toast" role="status">{toast}</div>{/if}
+<dialog bind:this={dialog} aria-labelledby="modal-heading">
+  <button class="close icon" aria-label="Закрыть" on:click={()=>dialog.close()}><X size={19}/></button>
+  {#if modal==='support'}
+    <div class="eyebrow">LEADER TV</div>
+    <h2 id="modal-heading">Поддержать на дошик и пиво</h2>
+    <p>Спасибо, что пользуешься LTV Drop! Программа бесплатная, а поддержать её можно любым удобным способом.</p>
+    <button class="primary" on:click={()=>open('support')}><Heart size={18}/>Поддержать на Boosty <ArrowUpRight size={18}/></button>
+    {#if card.length===16}
+      <div class="bank"><div><small>Сбер</small><strong>{card.match(/.{4}/g)?.join(' ')}</strong></div><button class="soft" on:click={copyCard} aria-label="Скопировать номер">{#if copied}<Check size={16}/>Скопировано{:else}<Copy size={16}/>Копировать{/if}</button></div>
+    {/if}
+    <button class="plain" on:click={()=>open('site')}>Наш сайт · leadertv.ru <ArrowUpRight size={16}/></button>
+    {#if toast}<small class="note">{toast}</small>{/if}
+  {:else if modal==='settings'}
+    <div class="eyebrow">LTV DROP · V{version}</div><h2 id="modal-heading">Настройки</h2>
+    <button class="setting" on:click={pick}><Folder size={20}/><span>Папка загрузок<small>{folder}</small></span><ArrowRight size={16}/></button>
+    <label class="toggle setting"><input type="checkbox" bind:checked={keep}><span></span>Сохранять историю на этом компьютере</label>
+    <div class="setting"><span>Загрузчик yt-dlp<small>{engine||'Проверка версии…'}</small></span><button class="soft" disabled={updating||!!pending||!!lookup} on:click={()=>checkVersion(true)}><RefreshCw class={updating?'spin':''} size={16}/>Обновить</button></div>
+    {#if engineNote}<small class="note">{engineNote}</small>{/if}
+    <button class="setting" on:click={()=>open('releases')}><span>Версии LTV Drop на GitHub<small>Пока доступны только автору</small></span><ArrowUpRight size={16}/></button>
+    <small class="note">Загружай материалы, на использование которых у тебя есть разрешение.</small>
+  {:else}
+    <h2 id="modal-heading">{modal==='clear'?'Очистить историю?':'Закрыть LTV Drop?'}</h2>
+    <p>{modal==='clear'?'Записи исчезнут из истории. Файлы останутся на диске.':'Текущие загрузки прервутся. Уже сохранённые файлы останутся на диске.'}</p>
+    <div class="actions"><button class="soft" on:click={()=>dialog.close()}>Отмена</button>
+      <button class="primary" on:click={()=>{if(modal==='clear'){history=[];store('history',[]);query='';dialog.close()}else exit()}}>{modal==='clear'?'Очистить':'Прервать и выйти'}</button>
+    </div>
+  {/if}
+</dialog>

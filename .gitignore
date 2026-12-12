@@ -1,0 +1,11 @@
+.build/
+.env*
+node_modules/
+dist/
+release/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/
+*.log
+*.part
+Thumbs.db
