@@ -11,7 +11,7 @@
   --text: #f7f7f8;
   --muted: #a9aaaf;
   --dim: #989ba3;
-  --logo: #ed3645;
+  --logo: #ed373f;
   --accent: #fa454b;
   --red: #d92d39;
   --active: var(--text);
@@ -94,4 +94,62 @@
   --backdrop: #42223855;
   --landscape: linear-gradient(110deg,#f8e9f2,#fffcfe 49%,#e8f5fa);
   --speck: #9c356f1a;
+}
+
+/* The sunset is the default palette in Landscape.svelte. */
+:root:is([data-theme="light"],[data-theme="cute"]) .landscape {
+  --sky-top: #409de9;
+  --sky-mid: #a7e4ff;
+  --sky-low: #fff3cf;
+  --sky-base: #fffadf;
+  --halo-core: #fff9d6;
+  --halo: #fff9df;
+  --halo-edge: #fff9df;
+  --sun-top: #fffbdc;
+  --sun-base: #ffda65;
+  --wisps: #fff;
+  --birds: #284868;
+  --far-ridge: #9dcce1;
+  --peak: #4578af;
+  --peak-base: #accfe3;
+  --snow: #fffefa;
+  --snow-shade: #c6e7ff;
+  --hills: #64a7ad;
+  --shore: #3e9484;
+  --water: #81ecfa;
+  --water-mid: #31b6e2;
+  --water-deep: #1672b9;
+  --reflection: #ffffec;
+  --treeline: #247766;
+  --forest: #125760;
+  --pines: #123849;
+  --grain-alpha: .075;
+}
+:root[data-theme="cute"] .landscape {
+  --sky-top: #6ccdf5;
+  --sky-mid: #f6e5fa;
+  --sky-low: #ffe1ea;
+  --sun-base: #ffcd96;
+  --far-ridge: #f3bfd3;
+  --peak: #9380ba;
+  --peak-base: #f6c2da;
+  --snow-shade: #d7dcff;
+  --hills: #979cd0;
+  --shore: #7599c4;
+  --water: #b6f3ff;
+  --water-mid: #73cdeb;
+  --water-deep: #6684c2;
+  --treeline: #597ca3;
+  --forest: #495780;
+  --pines: #362e55;
+}
+:root:is([data-theme="light"],[data-theme="cute"]) .art.empty {
+  --intro-text: #edf6ff;
+}
+:root:is([data-theme="light"],[data-theme="cute"]) .empty .picture-label {
+  background: #ffffffed;
+  color: var(--text);
+}
+:root:is([data-theme="light"],[data-theme="cute"]) .empty .picture-label span {
+  background: var(--logo);
 }

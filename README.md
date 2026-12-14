@@ -1,4 +1,4 @@
-# LTV Drop
+# <img src="public/mark.svg" width="32" height="32" alt=""> LTV Drop
 
 Бесплатное портативное приложение [LeadER TV](https://leadertv.ru/) для Windows 10 и 11 x64. Скачивает открытые видео с **YouTube, RUTUBE, TikTok, Instagram и VK Видео**.
 
@@ -6,9 +6,9 @@
 
 **[Скачать LTV Drop для Windows x64](https://github.com/leadertv/ltv-drop/releases/latest)** · [Все выпуски](https://github.com/leadertv/ltv-drop/releases) · [Поддержать проект на Boosty](https://boosty.to/leadertv)
 
-| Тёмная тема | Няшная тема |
-| :---: | :---: |
-| [![Главное окно LTV Drop в тёмной теме](docs/screenshots/dark.png)](docs/screenshots/dark.png) | [![Главное окно LTV Drop в няшной теме](docs/screenshots/cute.png)](docs/screenshots/cute.png) |
+| Тёмная тема | Светлая тема | Няшная тема |
+| :---: | :---: | :---: |
+| [![LTV Drop в тёмной теме с закатом](docs/screenshots/dark.jpg)](docs/screenshots/dark.jpg) | [![LTV Drop в светлой теме с дневным пейзажем](docs/screenshots/light.jpg)](docs/screenshots/light.jpg) | [![LTV Drop в няшной теме с розовыми горами](docs/screenshots/cute.jpg)](docs/screenshots/cute.jpg) |
 
 ## Запуск
 
@@ -23,6 +23,8 @@
 ## Оформление и окно
 
 Кнопка рядом с шестерёнкой переключает темы по кругу — **Тёмная → Светлая → Няшная**. В настройках можно выбрать любую тему сразу. При первом запуске включена тёмная.
+
+Пока ты выбираешь видео, в тёмной теме над озером закат, в светлой — солнечный день, а в няшной — розовые горы под голубым небом. Когда вставишь ссылку, на месте пейзажа появится обложка ролика.
 
 Нажми на логотип, чтобы открыть [LeadER TV](https://leadertv.ru/). Значок облака рядом с темами ведёт на страницу последнего выпуска.
 

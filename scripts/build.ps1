@@ -18,6 +18,11 @@ if(Test-Path -LiteralPath "$work/package/bin/npm-cli.js"){
     Invoke-LtvCommand 'npm.cmd' @('ci','--no-fund','--no-audit')
 }
 & "$PSScriptRoot/tools.ps1"
+# The title bar and the Windows executable share the same SVG.
+Invoke-LtvCommand 'node' @('node_modules/@tauri-apps/cli/tauri.js','icon','public/mark.svg','-o',"$work/icons")
+foreach($icon in 'icon.ico','icon.png'){
+    Copy-Item -LiteralPath "$work/icons/$icon" -Destination "$root/src-tauri/icons/$icon" -Force
+}
 Invoke-LtvCommand 'node' @('node_modules/svelte-check/bin/svelte-check','--tsconfig','./tsconfig.json')
 Invoke-LtvCommand 'node' @('--experimental-strip-types','--test','scripts/media.test.mjs')
 Invoke-LtvCommand 'node' @('node_modules/vite/bin/vite.js','build')

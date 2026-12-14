@@ -31,5 +31,6 @@ fn main() {
     // The Windows loader needs Common-Controls v6 to resolve TaskDialogIndirect.
     let windows = tauri_build::WindowsAttributes::new().app_manifest(include_str!("app.manifest"));
     println!("cargo:rerun-if-changed=app.manifest");
+    println!("cargo:rerun-if-changed=icons/icon.ico");
     tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows)).unwrap();
 }

@@ -7,6 +7,7 @@
   import {ArrowUpRight,ArrowDownToLine,Heart,Settings,ClipboardPaste,Link2,History,Folder,FolderOpen,FolderCog,ChevronDown,Check,Clapperboard,Layers,Music2,Scissors,X,Copy,RefreshCw,LoaderCircle,TriangleAlert,ListVideo,Trash2,ArrowRight,Clock3,Globe,Pause,Play,Square,Search,Download,Languages,RotateCcw} from '@lucide/svelte';
   import {parse,choose,languages,languageName,formats,resolutions,qualityLabel,seconds,size,time,platform,sourceUrl} from './media';
   import Poster from './Poster.svelte';
+  import Landscape from './Landscape.svelte';
   import type {Options,Mode,Plan,Video} from './media';
 
   type Saved={id:string;title:string;label:string;path:string;bytes:number;date:number};
@@ -60,7 +61,7 @@
   if(!Object.hasOwn(formats,mode))mode='edit';
   if(!formats[mode].includes(ext))ext=formats[mode][0];
   let language='',clip=false,start='00:00',end='00:30';
-  let folder='',version='0.5.0',engine='',engineNote='',setupError='';
+  let folder='',version='0.5.1',engine='',engineNote='',setupError='';
   let portable=false,checking=false,updating:''|'app'|'engine'='',updateProgress=0;
   let newApp='',newEngine='',appNote='',appChecked=false,engineChecked=false;
   $: updateAvailable=!!(newApp||newEngine);
@@ -267,9 +268,8 @@
 <header class:custom={customFrame} data-tauri-drag-region={customFrame?'deep':undefined}>
   <div class="head">
     <button class="brand" aria-label="LTV Drop · Открыть leadertv.ru" title="Открыть leadertv.ru" on:click={()=>open('site')}>
-      <svg viewBox="0 0 48 48" aria-hidden="true">
-        <rect x="1" y="2" width="46" height="44" rx="11" fill="var(--logo)"/>
-        <path fill="#fff" transform="translate(4 6)" d="M3 5h20l13 11.2a2.3 2.3 0 0 1 0 3.6L23 31H3l6-9h9l-3.5 5L28 18 14.5 9l3.5 5H9z"/>
+      <svg viewBox="0 0 24 24" fill="var(--logo)" aria-hidden="true">
+        <use href="/mark.svg#mark"/>
       </svg>
       <span>LTV <em>Drop</em></span>
     </button>
@@ -328,6 +328,7 @@
     {/if}
     <div class="panel">
       <div class="art" class:empty={!preview}>
+        <Landscape daytime={theme.id!=='dark'}/>
         {#if preview}
           <Poster id={preview.id} thumbnail={preview.thumbnail} large/>
           <div class="shade"></div>

@@ -42,7 +42,7 @@ header{background:var(--header);border-bottom:1px solid var(--border);user-selec
 .window-buttons svg{stroke-width:1.75}
 .window-buttons .quit:hover:not(:disabled){background:#d32b39;color:white}
 .brand{font-size:23px;font-weight:830;letter-spacing:-.8px;color:var(--text);gap:9px}
-.brand svg{width:39px;height:36px;flex:none}
+.brand svg{width:39px;height:34px;flex:none}
 .brand em{font-weight:800}
 nav{height:100%;margin-left:10px;gap:22px}
 nav button{position:relative;height:100%;font-size:15px;font-weight:570}
@@ -75,7 +75,8 @@ main.wrap{margin:0 auto;flex:1;padding:clamp(23px,3.8vh,38px) 0}
 .paste{background:var(--surface2);border-color:var(--control-border);padding:0 12px}
 kbd{font:500 11px Exo;color:var(--muted);border:1px solid var(--hover-border);padding:2px 5px;border-radius:4px}
 .panel{display:grid;grid-template-columns: minmax(0,.94fr) minmax(388px,1.06fr);gap:clamp(18px,2.4vw,30px);padding:19px;border-radius:16px;border:1px solid var(--border);background:var(--panel);box-shadow:0 10px 24px #100a1b0c}
-.art{color:white;border-radius:11px;overflow:hidden;isolation:isolate;position:relative;display:flex;align-items:end;background:#15151b url('/landscape.svg') center 43%/cover no-repeat;min-height:256px}
+.art{color:white;border-radius:11px;overflow:hidden;isolation:isolate;position:relative;display:flex;align-items:end;background:#15151b;min-height:256px}
+.art .landscape{position:absolute;inset:0;width:100%;height:100%;z-index:-4;pointer-events:none}
 .art:after{position:absolute;inset:0;pointer-events:none;content:'';box-shadow:inset 0 0 0 1px #ffffff12;border-radius:inherit}
 .picture-label,.duration{position:absolute;top:15px;display:flex;align-items:center;border-radius:5px;line-height:1.25;padding:5px 8px;background:#101114b0;font-size:12px;font-weight:650}
 .picture-label{left:16px;font-size:11px;letter-spacing:.1em;gap:6px}
@@ -89,7 +90,7 @@ kbd{font:500 11px Exo;color:var(--muted);border:1px solid var(--hover-border);pa
 .caption strong{font-size:21px;line-height:1.23;font-weight:720;letter-spacing:-.02em;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .caption span{color:#d2d3d9;font-size:14px}
 .intro strong{font-size:20px}
-.intro span{font-size:13px;color:#cacbd2}
+.intro span{font-size:13px;color:var(--intro-text,#cacbd2)}
 .center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:600;text-align:center;padding:14px}
 .center small{color:#ddd}
 .controls{display:flex;flex-direction:column;justify-content:space-between;gap:13px;padding:1px 3px 1px 0;min-width:0}
